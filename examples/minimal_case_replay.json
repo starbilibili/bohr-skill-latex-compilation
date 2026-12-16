@@ -1,0 +1,243 @@
+{
+  "plan": {
+    "target_engine": "pdflatex",
+    "bib_backend": "bibtex",
+    "main_tex": "draft_broken.tex",
+    "template_cls": "article",
+    "subfiles": [
+      "sections/methods.tex"
+    ],
+    "bib_files": [
+      "refs.bib"
+    ],
+    "package_plan": [
+      "amsmath",
+      "booktabs",
+      "siunitx",
+      "hyperref",
+      "cleveref"
+    ],
+    "template_required_fields": [
+      "abstract",
+      "keywords",
+      "bibliography"
+    ],
+    "require_booktabs": true,
+    "source_fact_bindings": [
+      {
+        "item_type": "number",
+        "source_anchor": "lab_measurements.csv:p1:l2",
+        "quote": "12.5",
+        "tex_location": "sections/methods.tex:15",
+        "tex_value_or_citation": "12.5"
+      },
+      {
+        "item_type": "number",
+        "source_anchor": "lab_measurements.csv:p1:l2",
+        "quote": "15.2",
+        "tex_location": "sections/methods.tex:15",
+        "tex_value_or_citation": "15.2"
+      },
+      {
+        "item_type": "formula",
+        "source_anchor": "source_facts.md:p1:l1",
+        "quote": "m &= c V",
+        "tex_location": "sections/methods.tex:4",
+        "tex_value_or_citation": "m &= c V"
+      },
+      {
+        "item_type": "number",
+        "source_anchor": "source_facts.md:p1:l2",
+        "quote": "15",
+        "tex_location": "sections/methods.tex:2",
+        "tex_value_or_citation": "15"
+      },
+      {
+        "item_type": "text",
+        "source_anchor": "source_facts.md:p1:l3",
+        "quote": "Only applicable to the pilot batch.",
+        "tex_location": "sections/methods.tex:20",
+        "tex_value_or_citation": "Only applicable to the pilot batch."
+      }
+    ],
+    "edit_tasks": [
+      {
+        "detail": "Load hyperref before cleveref",
+        "linked_claim": "C01",
+        "category": "cleveref_before_hyperref"
+      },
+      {
+        "detail": "Supply keywords",
+        "linked_claim": "C01",
+        "category": "missing_template_field"
+      },
+      {
+        "detail": "Use align",
+        "linked_claim": "C02",
+        "category": "deprecated_eqnarray"
+      },
+      {
+        "detail": "Restore three columns",
+        "linked_claim": "C02",
+        "category": "tabular_column_mismatch"
+      },
+      {
+        "detail": "Remove scale wrapper",
+        "linked_claim": "C02",
+        "category": "forbidden_table_scaling_mask"
+      },
+      {
+        "detail": "Move label after caption and escape percent",
+        "linked_claim": "C02",
+        "category": "label_before_caption"
+      },
+      {
+        "detail": "Use guide and protect LaTeX",
+        "linked_claim": "C03",
+        "category": "undefined_citation"
+      }
+    ],
+    "human_confirmation_policy": "保留缺年并登记"
+  },
+  "payload": {
+    "claims": [
+      {
+        "id": "C01",
+        "category": "structure_and_packages",
+        "text": "链接宏包后加载智能引用。",
+        "anchors": [
+          "draft_broken.tex:5"
+        ]
+      },
+      {
+        "id": "C02",
+        "category": "math_and_tables",
+        "text": "保留质量公式并按关系符对齐。",
+        "anchors": [
+          "sections/methods.tex:4"
+        ]
+      },
+      {
+        "id": "C03",
+        "category": "citations_and_refs",
+        "text": "正文引用报告指南。",
+        "anchors": [
+          "sections/methods.tex:19"
+        ]
+      },
+      {
+        "id": "C04",
+        "category": "compilation_and_repro",
+        "text": "构建入口为主稿，运行状态以清单为准。",
+        "anchors": [
+          "draft_broken.tex:1"
+        ]
+      },
+      {
+        "id": "C05",
+        "category": "source_provenance",
+        "text": "钠浓度取自测量记录。",
+        "anchors": [
+          "lab_measurements.csv:p1:l2"
+        ]
+      },
+      {
+        "id": "C06",
+        "category": "limitations_and_human_checks",
+        "text": "适用范围限于试验批次。",
+        "anchors": [
+          "source_facts.md:p1:l3"
+        ]
+      }
+    ],
+    "provenance_bindings": [
+      {
+        "item_type": "number",
+        "source_anchor": "lab_measurements.csv:p1:l2",
+        "quote": "12.5",
+        "tex_location": "sections/methods.tex:15",
+        "tex_value_or_citation": "12.5"
+      },
+      {
+        "item_type": "number",
+        "source_anchor": "lab_measurements.csv:p1:l2",
+        "quote": "15.2",
+        "tex_location": "sections/methods.tex:15",
+        "tex_value_or_citation": "15.2"
+      },
+      {
+        "item_type": "formula",
+        "source_anchor": "source_facts.md:p1:l1",
+        "quote": "m &= c V",
+        "tex_location": "sections/methods.tex:4",
+        "tex_value_or_citation": "m &= c V"
+      },
+      {
+        "item_type": "number",
+        "source_anchor": "source_facts.md:p1:l2",
+        "quote": "15",
+        "tex_location": "sections/methods.tex:2",
+        "tex_value_or_citation": "15"
+      },
+      {
+        "item_type": "text",
+        "source_anchor": "source_facts.md:p1:l3",
+        "quote": "Only applicable to the pilot batch.",
+        "tex_location": "sections/methods.tex:20",
+        "tex_value_or_citation": "Only applicable to the pilot batch."
+      }
+    ],
+    "resolved_fixes": [
+      {
+        "detail": "Load hyperref before cleveref",
+        "linked_claim": "C01",
+        "category": "cleveref_before_hyperref"
+      },
+      {
+        "detail": "Supply keywords",
+        "linked_claim": "C01",
+        "category": "missing_template_field"
+      },
+      {
+        "detail": "Use align",
+        "linked_claim": "C02",
+        "category": "deprecated_eqnarray"
+      },
+      {
+        "detail": "Restore three columns",
+        "linked_claim": "C02",
+        "category": "tabular_column_mismatch"
+      },
+      {
+        "detail": "Remove scale wrapper",
+        "linked_claim": "C02",
+        "category": "forbidden_table_scaling_mask"
+      },
+      {
+        "detail": "Move label after caption and escape percent",
+        "linked_claim": "C02",
+        "category": "label_before_caption"
+      },
+      {
+        "detail": "Use guide and protect LaTeX",
+        "linked_claim": "C03",
+        "category": "undefined_citation"
+      }
+    ],
+    "human_confirmation_items": [
+      "pending: year missing",
+      "Check unit fallback if siunitx unavailable"
+    ],
+    "unresolved_exceptions": [],
+    "uncertainty": [
+      "试验批次外尚未核实。"
+    ],
+    "contract_values": {}
+  },
+  "edits": {
+    "draft_broken.tex": "\\documentclass{article}\n\\usepackage{amsmath,booktabs}\n\\IfFileExists{siunitx.sty}{\\usepackage{siunitx}}{\\typeout{Unit fallback: upright roman}}\n\\usepackage{hyperref}\n\\usepackage{cleveref}\n\\newcommand{\\keywords}[1]{\\par\\noindent Keywords: #1}\n\\title{Sodium measurements}\n\\author{Synthetic Laboratory}\n\\date{}\n\\begin{document}\n\\maketitle\n\\begin{abstract}\nPaired readings are reported for a pilot batch.\n\\end{abstract}\n\\keywords{sodium, pilot}\n\\input{sections/methods}\nSee Table~\\ref{tab:metrics} and Eq.~\\eqref{eq:mass}.\n\\bibliographystyle{plain}\n\\bibliography{refs}\n\\end{document}\n",
+    "sections/methods.tex": "\\section{Methods}\nWe retained 15\\% of samples in batch\\_A.\n\\begin{align}\nm &= c V \\label{eq:mass}\n\\end{align}\nHere $c$ is concentration and $V$ is volume.\n\\begin{table}[htbp]\n\\centering\n\\caption{Paired Na measurements}\n\\label{tab:metrics}\n\\begin{tabular}{@{}lrr@{}}\n\\toprule\nIon & Initial (mg/L) & Final (mg/L) \\\\\n\\midrule\nNa & 12.5 & 15.2 \\\\\n\\bottomrule\n\\end{tabular}\n\\end{table}\nWe followed the reporting guide \\cite{guide}.\nLimitations: Only applicable to the pilot batch.\n",
+    "refs.bib": "@article{guide,\n author = {Example, Ada},\n title = {A {LaTeX} guide},\n journal = {Synthetic Reports},\n year = {2021}\n}\n@article{pending,\n author = \"Example, B.\",\n title = {Unpublished notes},\n journal = {Synthetic Reports}\n}\n"
+  },
+  "draft": "按模板整理导言区，修正表格与标签。书目缺年保留待核。"
+}

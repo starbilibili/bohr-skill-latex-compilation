@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "provenance_bindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "tex_column": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "选列或重排改变位置时，填写 TeX 数据行中从 1 起算的目标列号，并说明 column_mapping_reason。"
+          },
+          "column_mapping_reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "说明选列或重排前后的列名和原因，配合 tex_column 使用。"
+          }
+        }
+      }
+    },
+    "resolved_fixes": {
+      "type": "array"
+    },
+    "unresolved_exceptions": {
+      "type": "array"
+    },
+    "human_confirmation_items": {
+      "type": "array"
+    },
+    "claims": {
+      "type": "array",
+      "items": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "anchors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "text",
+          "anchors"
+        ]
+      },
+      "minItems": 6
+    },
+    "uncertainty": {
+      "type": [
+        "string",
+        "array",
+        "object"
+      ]
+    },
+    "contract_values": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "provenance_bindings",
+    "resolved_fixes",
+    "unresolved_exceptions",
+    "human_confirmation_items",
+    "claims",
+    "uncertainty",
+    "contract_values"
+  ]
+}

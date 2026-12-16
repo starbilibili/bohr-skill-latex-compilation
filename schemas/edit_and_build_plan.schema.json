@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "target_engine": {
+      "enum": [
+        "pdflatex",
+        "xelatex",
+        "lualatex"
+      ]
+    },
+    "bib_backend": {
+      "enum": [
+        "none",
+        "bibtex",
+        "biber"
+      ]
+    },
+    "template_cls": {
+      "type": "string"
+    },
+    "main_tex": {
+      "type": "string"
+    },
+    "subfiles": {
+      "type": "array"
+    },
+    "bib_files": {
+      "type": "array"
+    },
+    "package_plan": {
+      "type": "array"
+    },
+    "template_required_fields": {
+      "type": "array"
+    },
+    "source_fact_bindings": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "edit_tasks": {
+      "type": "array"
+    },
+    "human_confirmation_policy": {
+      "type": [
+        "string",
+        "object"
+      ]
+    }
+  },
+  "required": [
+    "target_engine",
+    "bib_backend",
+    "template_cls",
+    "main_tex",
+    "subfiles",
+    "bib_files",
+    "package_plan",
+    "template_required_fields",
+    "source_fact_bindings",
+    "edit_tasks",
+    "human_confirmation_policy"
+  ]
+}

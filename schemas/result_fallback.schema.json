@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "case_id": {
+      "type": [
+        "string",
+        "integer"
+      ]
+    },
+    "status": {
+      "enum": [
+        "partial",
+        "complete"
+      ]
+    },
+    "authoring_mode": {
+      "type": "string"
+    },
+    "compile_summary": {
+      "type": "object"
+    },
+    "static_diagnostics_summary": {
+      "type": "object"
+    },
+    "provenance_summary": {
+      "type": "object"
+    },
+    "template_compliance": {
+      "type": "object"
+    },
+    "reproducibility_manifest": {
+      "type": "string"
+    },
+    "editable_source_files": {
+      "type": "array"
+    },
+    "human_confirmation_items": {
+      "type": "array"
+    },
+    "missing_or_conflicting_materials": {
+      "type": "array"
+    },
+    "claims": {
+      "type": "array"
+    },
+    "sources": {
+      "type": "array"
+    },
+    "uncertainty": {
+      "type": "array"
+    },
+    "change_records": {
+      "type": "array"
+    }
+  },
+  "required": [
+    "case_id",
+    "status",
+    "authoring_mode",
+    "compile_summary",
+    "static_diagnostics_summary",
+    "provenance_summary",
+    "template_compliance",
+    "reproducibility_manifest",
+    "editable_source_files",
+    "human_confirmation_items",
+    "missing_or_conflicting_materials",
+    "claims",
+    "sources",
+    "uncertainty",
+    "change_records"
+  ]
+}

@@ -1,0 +1,2 @@
+https://github.com/starbilibili/bohr-skill-latex-compilation
+SKILL.md

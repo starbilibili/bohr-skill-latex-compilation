@@ -1,0 +1,160 @@
+{
+  "engines": {
+    "pdflatex": [
+      "fontenc",
+      "inputenc"
+    ],
+    "xelatex": [
+      "fontspec"
+    ],
+    "lualatex": [
+      "fontspec"
+    ]
+  },
+  "post_hyperref": [
+    "cleveref",
+    "bookmark",
+    "hypcap",
+    "glossaries",
+    "nameref"
+  ],
+  "late_after": [
+    "amsmath",
+    "graphicx",
+    "natbib",
+    "biblatex",
+    "geometry",
+    "xcolor",
+    "caption",
+    "booktabs",
+    "float",
+    "amsthm",
+    "url",
+    "siunitx"
+  ],
+  "conflicts": [
+    [
+      "natbib",
+      "biblatex"
+    ],
+    [
+      "cite",
+      "biblatex"
+    ],
+    [
+      "subfigure",
+      "subcaption"
+    ],
+    [
+      "subfig",
+      "subcaption"
+    ],
+    [
+      "fontspec",
+      "inputenc"
+    ],
+    [
+      "fontspec",
+      "fontenc"
+    ]
+  ],
+  "risk": {
+    "minted": "shell escape forbidden"
+  },
+  "templates": {
+    "article": {
+      "required": [
+        "title",
+        "author"
+      ],
+      "forbidden": []
+    },
+    "IEEEtran": {
+      "required": [
+        "title",
+        "author",
+        "abstract",
+        "IEEEkeywords"
+      ],
+      "forbidden": [
+        "geometry",
+        "caption",
+        "titlesec",
+        "fullpage",
+        "subcaption"
+      ]
+    },
+    "acmart": {
+      "required": [
+        "title",
+        "author",
+        "abstract",
+        "keywords"
+      ],
+      "forbidden": [
+        "geometry",
+        "titlesec",
+        "fullpage"
+      ]
+    },
+    "elsarticle": {
+      "required": [
+        "title",
+        "author",
+        "abstract",
+        "keyword"
+      ],
+      "forbidden": []
+    },
+    "revtex4-2": {
+      "required": [
+        "title",
+        "author",
+        "abstract"
+      ],
+      "forbidden": []
+    },
+    "ctexart": {
+      "required": [
+        "title",
+        "author"
+      ],
+      "forbidden": []
+    }
+  },
+  "forbid_env": [
+    "eqnarray",
+    "eqnarray*"
+  ],
+  "repeat": "\\*\\s*\\{(\\d+)\\}",
+  "scaling": [
+    "scalebox",
+    "resizebox"
+  ],
+  "booktabs": [
+    "toprule",
+    "midrule",
+    "bottomrule"
+  ],
+  "unit": "\\d\\s*(?:mg/L|m/s|kg|mm|Hz|cm|K|mol|s|Pa)\\b",
+  "units": "siunitx or mathrm",
+  "fields": {
+    "article": "author title journal year",
+    "inproceedings": "author title booktitle year",
+    "book": "author|editor title publisher year",
+    "phdthesis": "author title school year",
+    "misc": "title"
+  },
+  "protect": [
+    "LaTeX",
+    "DNA",
+    "RNA",
+    "IEEE",
+    "ACM",
+    "RMSE",
+    "MAE",
+    "COVID",
+    "GPT",
+    "LLM"
+  ]
+}

@@ -1,0 +1,19 @@
+\documentclass{article}
+\usepackage{amsmath,booktabs}
+\IfFileExists{siunitx.sty}{\usepackage{siunitx}}{\typeout{Unit fallback: upright roman}}
+\usepackage{cleveref}
+\usepackage{hyperref}
+\newcommand{\keywords}[1]{\par\noindent Keywords: #1}
+\title{Sodium measurements}
+\author{Synthetic Laboratory}
+\date{}
+\begin{document}
+\maketitle
+\begin{abstract}
+Paired readings are reported for a pilot batch.
+\end{abstract}
+\input{sections/methods}
+See Table~\ref{tab:missing} and Eq.~\eqref{eq:mass}.
+\bibliographystyle{plain}
+\bibliography{refs}
+\end{document}

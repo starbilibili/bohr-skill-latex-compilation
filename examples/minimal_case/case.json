@@ -1,0 +1,49 @@
+{
+  "case_id": "synthetic-sodium",
+  "resources": [
+    {
+      "label": "meta"
+    }
+  ],
+  "datasets": [
+    {
+      "label": "meta"
+    }
+  ],
+  "files": [
+    {
+      "label": "meta"
+    }
+  ],
+  "target": "article with source anchors",
+  "output_contract": {
+    "result_json": "result.json",
+    "json_schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "case_id": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "partial",
+            "complete"
+          ]
+        },
+        "summary": {
+          "type": "object"
+        },
+        "claims": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "case_id",
+        "status",
+        "claims",
+        "summary"
+      ]
+    }
+  }
+}

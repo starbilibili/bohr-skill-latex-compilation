@@ -1,0 +1,8 @@
+{
+  "_example_notice": "ILLUSTRATIVE_SYNTHETIC_EXAMPLE_ONLY",
+  "case_id": "illustration",
+  "status": "partial",
+  "uncertainty": [
+    "No compiler probed in this illustration"
+  ]
+}
