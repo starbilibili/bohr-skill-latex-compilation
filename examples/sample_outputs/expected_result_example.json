@@ -1,8 +1,101 @@
 {
   "_example_notice": "ILLUSTRATIVE_SYNTHETIC_EXAMPLE_ONLY",
-  "case_id": "illustration",
+  "case_id": "synthetic-sodium",
   "status": "partial",
+  "authoring_mode": "repair_and_migrate",
+  "compile_status": "skipped_stdlib_only",
+  "compile_summary": {
+    "compile_status": "skipped_stdlib_only",
+    "tex_passes": 0,
+    "errors_count": 0,
+    "converged": false,
+    "root_causes": []
+  },
+  "static_diagnostics_summary": {
+    "issues": [],
+    "tables": 1,
+    "citations": 1
+  },
+  "provenance_summary": {
+    "rows": 8,
+    "blocking_issues": []
+  },
+  "template_compliance": {
+    "template": "article",
+    "fields": [
+      "keywords"
+    ]
+  },
+  "reproducibility_manifest": "build_repro_manifest.json",
+  "editable_source_files": [
+    "manuscript_src/draft_broken.tex",
+    "manuscript_src/sections/methods.tex",
+    "manuscript_src/refs.bib"
+  ],
+  "human_confirmation_items": [
+    "pending: year missing"
+  ],
+  "missing_or_conflicting_materials": [
+    "external compilation disabled"
+  ],
+  "claims": [
+    {
+      "id": "C01",
+      "category": "structure_and_packages",
+      "text": "链接宏包后加载智能引用。",
+      "anchors": ["draft_broken.tex:5"]
+    },
+    {
+      "id": "C02",
+      "category": "math_and_tables",
+      "text": "保留质量公式并按关系符对齐。",
+      "anchors": ["sections/methods.tex:4"]
+    },
+    {
+      "id": "C03",
+      "category": "citations_and_refs",
+      "text": "正文引用报告指南。",
+      "anchors": ["sections/methods.tex:19"]
+    },
+    {
+      "id": "C04",
+      "category": "compilation_and_repro",
+      "text": "构建入口为主稿，运行状态以清单为准。",
+      "anchors": ["draft_broken.tex:1"]
+    },
+    {
+      "id": "C05",
+      "category": "source_provenance",
+      "text": "钠浓度取自测量记录。",
+      "anchors": ["lab_measurements.csv:p1:l2"]
+    },
+    {
+      "id": "C06",
+      "category": "limitations_and_human_checks",
+      "text": "适用范围限于试验批次。",
+      "anchors": ["source_facts.md:p1:l3"]
+    }
+  ],
+  "sources": [
+    {
+      "relpath": "draft_broken.tex",
+      "role": "tex_source"
+    },
+    {
+      "relpath": "lab_measurements.csv",
+      "role": "source_data_table"
+    }
+  ],
   "uncertainty": [
-    "No compiler probed in this illustration"
+    "示例：--stdlib-only 跳过外部编译，编译结论待真实引擎复核。",
+    "试验批次外尚未核实。"
+  ],
+  "change_records": [
+    {
+      "detail": "Load hyperref before cleveref"
+    },
+    {
+      "detail": "Restore three columns"
+    }
   ]
 }

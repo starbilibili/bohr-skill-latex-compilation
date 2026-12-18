@@ -44,7 +44,7 @@
     "artifacts",
     "datasets"
   ],
-  "identifiers": "(?<!\\w)(?:[TECBRIFAS]\\d+|UTF-?8|GB18030|CP1252|SHA-?256|LaTeX2e|revtex4-2|2020-12|CO2|PM2\\.5|pH\\s*0-14|(?:LOD|alpha)\\s*=\\s*0\\.05|p\\s*<\\s*0\\.05|-999|\\d+(?:\\.\\d+)?pt|(?:ISO|IEEE|GB/T|RFC)\\s*\\d+(?:[.-]\\d+)*)(?!\\w)|\\\\(?:section|ref|eqref|label|cite)\\{[^{}]+\\}|[\\w./-]+\\.(?:tex|bib|cls|sty|md|pdf|log|csv|tsv|json|xlsx|txt|blg)(?::\\d+(?::\\d+)?)?|(?<![A-Za-z])(?:Sec(?:tion)?|Eq(?:uation)?|Table|Fig(?:ure)?|line|row|col(?:umn)?|page|chapter|step|gate|pass|round)\\.?[\\s~]*\\(?\\d+(?:\\.\\d+)*\\)?(?![A-Za-z0-9])|第\\s*\\d+(?:\\.\\d+)*\\s*[节行轮页章列栏遍次表图步]|[表图]\\s*\\d+(?:[.-]\\d+)*(?!\\d)|(?<![\\d.])\\d+\\s*(?:列|栏|遍|次)(?!\\s*(?:编译|错误|引用|实测))|(?<!\\d)(?:19|20)\\d{2}\\s*年|(?:\\byear\\b|\\bin\\b|年份)\\s*[:：]?\\s*(?:19|20)\\d{2}(?!\\d)|\\\\scalebox\\s*\\{(?:\\d+(?:\\.\\d+)?|\\.\\d+)\\}",
+  "identifiers": "(?<!\\w)(?:[TECBRIFAS]\\d+|UTF-?8|GB18030|CP1252|SHA-?256|LaTeX2e|revtex4-2|2020-12|CO2|PM2\\.5|pH\\s*0-14|(?:LOD|alpha)\\s*=\\s*0\\.05|p\\s*<\\s*0\\.05|-999|\\d+(?:\\.\\d+)?pt|(?:ISO|IEEE|GB/T|RFC)\\s*\\d+(?:[.-]\\d+)*)(?!\\w)|\\\\(?:section|ref|eqref|label|cite)\\{[^{}]+\\}|[\\w./-]+\\.(?:tex|bib|cls|sty|md|pdf|log|csv|tsv|json|xlsx|txt|blg)(?::\\d+(?::\\d+)?)?|(?<![A-Za-z])(?:Sec(?:tion)?|Eq(?:uation)?|Table|Fig(?:ure)?|line|row|col(?:umn)?|page|chapter|step|gate|pass|round)\\.?[\\s~]*\\(?\\d+(?:\\.\\d+)*\\)?(?![A-Za-z0-9])|第\\s*\\d+(?:\\.\\d+)*\\s*[节行轮页章列栏遍次表图步]|[表图]\\s*\\d+(?:[.-]\\d+)*(?!\\d)|(?<![\\d.])\\d+\\s*(?:列|栏|遍|次)(?!\\s*(?:编译|错误|引用|实测))|(?<!\\d)(?:19|20)\\d{2}\\s*年|(?:\\byear\\b|\\bin\\b|年份)\\s*[:：]?\\s*(?:19|20)\\d{2}(?!\\d)|\\\\scalebox\\s*\\{(?:\\d+(?:\\.\\d+)?|\\.\\d+)\\}|(?<![\\d.])\\d+\\s+(?:columns?|panels?|subfigures?|sections?|subsections?|chapters?|appendices|pages?|lines?|rounds?)\\b|(?<![\\d.])\\d+\\s*个?\\s*(?:章节|部分|页|行)",
   "absolute": "100\\s*%|证明(?:了)?因果|绝对正确|保证(?:成功|通过|无误)|proves? caus(?:ation|ality)|guarantee[sd]?|establish(?:es)? causality",
   "compiled": "编译(?:已)?(?:成功|通过|无误|无错)|已.{0,14}生成.{0,10}PDF|compiled_converged|successfully compiled|compiled successfully|verified under|实测(?:通过)?(?:Xe|pdf|Lua)LaTeX",
   "negative": "不能|无法|未能|未在|尚未|未|不(?:可|能|足以|代表|保证)|需人工确认|cannot|does not|not|never|no evidence",
@@ -55,7 +55,7 @@
     "math_mode_error": "Missing \\$ inserted|Display math should end",
     "tabular_alignment_error": "Extra alignment tab|Misplaced alignment",
     "syntax_or_brace_error": "Runaway argument|Paragraph ended before|Emergency stop|Missing [}{] inserted|Too many }",
-    "bib_or_ref_undefined": "(?:citation|reference).*undefined|undefined (?:references|citations)|I found no \\\\citation|Warning--empty|didn't find a database entry|WARN - .*entry",
+    "bib_or_ref_undefined": "(?:citation|reference).*undefined|undefined (?:references|citations)|I found no \\\\citation|Warning--empty|didn't find a database entry|WARN - .*(?:didn't find a database entry|duplicate entry)",
     "overfull_box": "Overfull \\\\[hv]box"
   },
   "cascade": [

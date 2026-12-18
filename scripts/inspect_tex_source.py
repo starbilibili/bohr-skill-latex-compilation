@@ -7,7 +7,7 @@ def main():
         p.add_argument("--" + k, action="store_true")
     for k in ("file", "lines", "search"):
         p.add_argument("--" + k)
-    for k, v in [("limit", 20), ("offset", 0), ("max-chars", 6000)]:
+    for k, v in [("limit", 20), ("offset", 0), ("max-chars", 3500), ("char-offset", 0)]:
         p.add_argument("--" + k, type=int, default=v)
     a = p.parse_args()
     w, src = paths(a)
@@ -54,7 +54,16 @@ def main():
             off,
             off + max(0, min(a.limit, 50)),
         )
-    )[: max(0, min(6000, a.max_chars))]
+    )
+    start = max(0, a.char_offset)
+    budget = max(0, min(3500, a.max_chars))
+    output = output[start:]
+    if len(output) > budget:
+        keep = budget
+        for _ in range(3):
+            marker = f"\n...[truncated] next: --char-offset {start + keep}"
+            keep = max(0, budget - len(marker))
+        output = output[:keep] + marker
     trace(w, "tex_source_inspect", sha256=digest(output.encode()))
     sys.stdout.write(output)
 

@@ -5,6 +5,7 @@ from tex_structure_and_bib_auditor import audit
 from tex_project_inventory import walk
 from tex_compiler_runner import warning_bibtex
 from source_fact_reconciler import reconcile, diff
+from decimal import InvalidOperation
 
 
 def main():
@@ -13,7 +14,18 @@ def main():
     o = a.output
     try:
         return examine(a, w, src, o)
-    except (ValueError, TypeError, KeyError, OSError, IndexError, AttributeError, StopIteration) as e:
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        OSError,
+        IndexError,
+        AttributeError,
+        StopIteration,
+        re.error,
+        InvalidOperation,
+        RecursionError,
+    ) as e:
         # Preserve an existing rich checkpoint even when a stage JSON is truncated.
         errors = ["G1 unreadable stage: " + type(e).__name__ + " " + str(e)[:160]]
         try:
@@ -32,7 +44,7 @@ def main():
                 status="partial",
             ),
         )
-        write(o / "result.json", downgrade(obj(result), errors, contract))
+        write(o / "result.json", downgrade_result(obj(result), errors, contract))
         write(
             o / "final_reply_brief.md",
             "partial · 阶段记录无法复核。请查看 gate_report.json，保留 manuscript_src/ 与已有交付。",
@@ -145,6 +157,7 @@ def examine(a, w, src, o):
             b["compile_status"]
             in (
                 "compiled_converged",
+                "compiled_failed_errors",
                 "compiled_failed_missing_dependency",
                 "skipped_stdlib_only",
                 "toolchain_unavailable",
@@ -197,7 +210,7 @@ def examine(a, w, src, o):
                 bbl = job.with_suffix(".bbl")
                 root = w / "tex_build"
                 return (
-                    plan["bib_backend"] == "bibtex"
+                    plan["bib_backend"] in ("bibtex", "biber")
                     and p["cmd"][1:] == [job.stem]
                     and p["hashes"].get(str(bbl)) == hashfile(root / bbl)
                     and warning_bibtex(
@@ -236,6 +249,12 @@ def examine(a, w, src, o):
                 and hashfile(o / "compiled_preview" / Path(plan["main_tex"]).with_suffix(".pdf").name)
                 == mf["compiled_pdf_sha256"],
                 "PDF evidence",
+            )
+        elif b["compile_status"] == "compiled_failed_errors":
+            check(
+                4,
+                not done and b["errors_count"] > 0 and bool(b["diagnostics"]),
+                "failure diagnostics",
             )
         else:
             check(4, not done and bool(b["missing_or_conflicting_materials"]), "missing dependency")
@@ -308,21 +327,28 @@ def examine(a, w, src, o):
         s = textfile(o / "final_reply_brief.md")
         check(
             8,
-            s in (brief("partial", b, r), brief("complete" if done else "partial", b, r))
-            and len(s) <= 2500
-            and len(s.encode()) < 400
+            s in (brief("partial", b, r, o), brief("complete" if done else "partial", b, r, o))
+            and 0 < len(s) <= 1500
+            and estimate_tokens(s) <= 400
             and bool(c["base"]["uncertainty"]),
             "brief or limits",
         )
 
     errors = [f"G{k} {v}" for k, seq in gates.items() for v in seq]
+    published = downgrade_result(result, errors, contract) if errors else final
+    recheck = validate_against_contract(published, contract)
+    for v in recheck:
+        gates["3"].append("downgrade_invalid: " + v)
+    if recheck:
+        errors = [f"G{k} {v}" for k, seq in gates.items() for v in seq]
+        published = downgrade_result(result, errors, contract)
     status = "complete" if done and not errors else "partial"
     write(
         w / "gate_report.json",
         dict(gates=gates, blocking_issues=errors, advisory_issues=notes, status=status),
     )
-    write(o / "result.json", downgrade(result, errors, contract) if errors else final)
-    write(o / "final_reply_brief.md", brief(status, b, r))
+    write(o / "result.json", published)
+    write(o / "final_reply_brief.md", brief(status, b, r, o))
     trace(w, "consistency_auditor", status=status, blocking_issues=errors)
     if not gates["7"]:
         write(o / "tool_trace.json", readlines(w / "tool_trace.jsonl"))

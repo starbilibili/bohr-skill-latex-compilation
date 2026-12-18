@@ -13,7 +13,7 @@ RERUN = re.compile(
 BIB_FATAL = (
     r"(^!|^error|fatal|error message|---line |couldn't open|can't open|I found no |"
     r"didn't find a database entry|undefined (citation|reference)|(citation|reference).*undefined|"
-    r"repeated entry|illegal,|emergency stop|WARN - .*entry)"
+    r"repeated entry|illegal,|emergency stop|WARN - .*(?:didn't find a database entry|duplicate entry))"
 )
 # POSIX ERE shared by Python and the standalone build script after flattening lines.
 BBL_PATTERN = (
@@ -23,16 +23,40 @@ BBL_PATTERN = (
 
 
 def warning_bibtex(cmd, rc, blg, bbl):
-    if Path(cmd[0]).name != "bibtex" or rc != 1 or not re.search(r"(?m)^Warning--", blg):
+    name = Path(cmd[0]).name
+    if rc != 1:
         return False
-    if any(v["severity"] == "blocking" for v in parse_tex_log_and_blg("", blg)):
-        return False
-    return bool(re.search(BBL_PATTERN, bbl.replace("\n", " ")))
+    if name in ("bibtex", "bibtexu"):
+        if not re.search(r"(?m)^Warning--", blg):
+            return False
+        if any(v["severity"] == "blocking" for v in parse_tex_log_and_blg("", blg)):
+            return False
+        return bool(re.search(BBL_PATTERN, bbl.replace("\n", " ")))
+    if name == "biber":
+        if re.search(r"(?m)^(?:ERROR|FATAL) - ", blg) or not re.search(r"(?m)^WARN - ", blg):
+            return False
+        return bool(bbl.strip())
+    return False
 
 
 def recipe_line(cmd):
     line = shlex.join(cmd)
-    if cmd[0] != "bibtex":
+    if cmd[0] == "biber":
+        job = shlex.quote("./" + cmd[1])
+        return "\n".join(
+            [
+                "rc=0",
+                line + " || rc=$?",
+                'case "$rc" in 0|1) ;; *) exit "$rc" ;; esac',
+                "job=" + job,
+                'test -s "$job.bbl" || exit 1',
+                'if grep -Eq "^(ERROR|FATAL) - " "$job.blg"; then exit 1; fi',
+                'if [ "$rc" = 1 ]; then',
+                '  grep -q "^WARN - " "$job.blg" || exit 1',
+                "fi",
+            ]
+        )
+    if Path(cmd[0]).name not in ("bibtex", "bibtexu"):
         return line
     job = shlex.quote("./" + cmd[1])
     return "\n".join(
@@ -72,7 +96,7 @@ def parse_tex_log_and_blg(log, blg="", main="main.tex"):
             fatal = source == "blg" and re.search(BIB_FATAL, s, re.I)
             if not cat and (fatal or loc or s.startswith("!") or "ERROR -" in s or "LaTeX Error:" in s):
                 cat = "other_error"
-            if not cat and source == "blg" and s.startswith("Warning--"):
+            if not cat and source == "blg" and (s.startswith("Warning--") or s.startswith("WARN - ")):
                 cat = "bib_warning"
             if not cat:
                 continue
@@ -135,6 +159,61 @@ def rollback(w):
     write(w / "rollback_verification.json", rec)
     trace(w, "tex_rollback_verify", **rec)
     return 2 if errors else 0
+
+
+def degraded_build(w, exc):
+    detail = type(exc).__name__ + " " + str(exc)[:200]
+    category = "permission_denied" if isinstance(exc, PermissionError) else "io_error"
+    status = "toolchain_unavailable"
+    issue = dict(
+        issue_id="D001",
+        stage="preflight",
+        file="",
+        line=0,
+        category=category,
+        severity="blocking",
+        detail=detail[:500],
+        cascade_root_cause_id=None,
+        root_cause_group="D001",
+    )
+    result = dict(
+        compile_status=status,
+        passes=[],
+        tex_passes=0,
+        diagnostics=[issue],
+        advisory_issues=[],
+        root_causes=[issue],
+        errors_count=1,
+        converged=False,
+        missing_or_conflicting_materials=[category + ": " + detail[:200]],
+        preview=[],
+    )
+    mf = dict(
+        tex_engine=None,
+        engine_version=None,
+        versions={},
+        bib_backend=None,
+        packages={},
+        fonts=[],
+        package_versions=[],
+        commands=[],
+        recipe=[],
+        pass_hashes=[],
+        edited_src_sha256=None,
+        compiled_pdf_sha256=None,
+        compile_status=status,
+        main_tex=None,
+        tex_passes=0,
+    )
+    write(
+        w / "build.sh",
+        "#!/bin/sh\necho 'build unavailable: preflight failed; see build_result.json' >&2\nexit 1\n",
+    )
+    write(w / "build_result.json", result)
+    write(w / "build_repro_manifest.json", mf)
+    trace(w, "tex_build", sha256=hashfile(w / "build_result.json"), manifest_sha256=signature(mf))
+    print(status, 0, "TeX passes", 1, "errors")
+    return 0
 
 
 def compile_project(a, w, src):
@@ -229,6 +308,13 @@ def compile_project(a, w, src):
                         if not issues
                         else []
                     )
+                break
+            absent = [
+                v for v in issues if v["category"] in ("missing_package_or_cls", "missing_font")
+            ]
+            if absent:
+                status = "compiled_failed_missing_dependency"
+                need = [v["detail"] for v in absent]
                 break
             if (
                 bib != "none"
@@ -361,7 +447,10 @@ def main():
     w, src = paths(a)
     if a.rollback_verify:
         return rollback(w)
-    return compile_project(a, w, src)
+    try:
+        return compile_project(a, w, src)
+    except OSError as exc:
+        return degraded_build(w, exc)
 
 
 if __name__ == "__main__":

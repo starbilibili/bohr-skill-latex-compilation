@@ -174,17 +174,9 @@ def inventory(a):
     task = a.task or root / "task.md"
     if not all(p.is_relative_to(root) for p in (case, task)):
         raise ValueError("control outside input")
-    cid = obj(load(case)).get("case_id")
-    write(
-        o / "result.json",
-        dict(
-            case_id=cid,
-            status="partial",
-            uncertainty=["inventory in progress"],
-            sources=[],
-            change_records=[],
-        ),
-    )
+    case_obj = obj(load(case))
+    cid = case_obj.get("case_id")
+    fallback_delivery(w, o, case_obj, "inventory")
     limits = []
     notes = []
     files = []
@@ -398,10 +390,195 @@ def inventory(a):
     print(mode, main[:150], len(files), "assets", len(limits), "limits")
 
 
+def fallback_delivery(w, o, case_obj, stage):
+    from contract_compiler import project
+
+    cid = case_obj.get("case_id")
+    notes = []
+    contract = discover_output_contract(case_obj, notes)
+    existing = None
+    try:
+        existing = load(o / "result.json")
+    except Exception:
+        pass
+    keep = isinstance(existing, dict) and any(
+        arr(existing.get(k)) for k in ("claims", "change_records", "editable_source_files")
+    )
+    write(
+        w / "partial_diagnostics.json",
+        dict(
+            stage=stage,
+            case_id=cid,
+            kept_existing_result=keep,
+            contract_notes=notes,
+            blocking_issues=[stage + ": pipeline not yet complete"],
+            limits=[stage + " fallback only; conclusions pending later steps"],
+        ),
+    )
+    if keep:
+        return True
+    base = dict(
+        case_id=cid,
+        authoring_mode="pending_inventory",
+        compile_status="not_attempted",
+        compile_summary=dict(compile_status="not_attempted", tex_passes=0, errors_count=0),
+        static_diagnostics_summary=dict(issues=[], tables=0, citations=0),
+        provenance_summary=dict(rows=0, blocking_issues=[]),
+        template_compliance=dict(template="", fields=[]),
+        reproducibility_manifest="pending",
+        editable_source_files=[],
+        human_confirmation_items=[],
+        missing_or_conflicting_materials=["inventory pending"],
+        claims=[],
+        sources=[],
+        uncertainty=["bootstrap 保底：盘点、编译与对账尚未执行，结论待后续步骤补全。"],
+        change_records=[],
+    )
+    result = project(contract, base, {})
+    result = downgrade_result(result, [stage + ": pipeline not yet run"], contract)
+    write(o / "result.json", result)
+    write(
+        o / "final_reply_brief.md",
+        "partial · bootstrap 保底交付\n"
+        "盘点、编译与对账尚未执行；本文件为中断保底，不代表任何编译结论。\n"
+        f"产物：{o}/result.json；诊断：{w}/partial_diagnostics.json。\n",
+    )
+    return False
+
+
+def bootstrap(a):
+    w, src = paths(a)
+    root = a.input or Path("/input")
+    case = a.case or root / "case.json"
+    case_obj = obj(load(case))
+    keep = fallback_delivery(w, a.output, case_obj, "bootstrap")
+    trace(w, "tex_bootstrap", case_id=case_obj.get("case_id"), kept=keep)
+    print("bootstrap kept existing result" if keep else "bootstrap partial fallback written")
+    return 0
+
+
+def emit_skeleton(a):
+    w, src = paths(a)
+    inv = load(w / "tex_inventory.json")
+    rows = readlines(w / "source_chunks.jsonl")
+    non_meta = [
+        r
+        for r in rows
+        if not r["reference"]
+        and not r["code"]
+        and string(r["text"])
+        and Path(r["file"]).name.lower() not in ("case.json", "task.md")
+    ]
+    candidates = (non_meta or [r for r in rows if not r["reference"] and not r["code"] and string(r["text"])])[:6]
+    main = inv["main_tex"]
+    body = textfile(src / main) if (src / main).is_file() else ""
+    cls = re.search(r"\\documentclass\s*(?:\[[^]]*\])?\s*\{([^}]+)\}", body)
+    cls = cls[1].strip() if cls else "article"
+    engine = "xelatex" if re.search(r"fontspec|ctex|xeCJK", body) else "pdflatex"
+    bib_files = sorted(
+        v["relpath"] for v in inv["files"] if v["relpath"].endswith(".bib")
+    )
+    backend = (
+        "biber"
+        if re.search(r"\\usepackage.*biblatex|\\addbibresource", body)
+        else "bibtex"
+        if bib_files or "\\bibliography" in body
+        else "none"
+    )
+    subfiles = sorted(k for k in inv["dependencies"] if k.endswith(".tex") and k != main)
+    packages = sorted(
+        {
+            n.strip()
+            for s in re.findall(
+                r"\\(?:usepackage|RequirePackage)\s*(?:\[[^]]*\])?\s*\{([^}]+)\}", body
+            )
+            for n in s.split(",")
+            if n.strip()
+        }
+    )
+    tpl = obj(RULES["templates"].get(cls.removesuffix(".cls")))
+    anchor = candidates[0]["anchor"] if candidates else "<<FILL:source_anchor>>"
+    quote = candidates[0]["text"] if candidates else "<<FILL:quote>>"
+    plan = dict(
+        main_tex=main,
+        template_cls=cls,
+        target_engine=engine,
+        bib_backend=backend,
+        subfiles=subfiles,
+        bib_files=bib_files,
+        package_plan=[dict(name=n, action="keep") for n in packages],
+        template_required_fields=arr(tpl.get("required")),
+        edit_tasks=["<<FILL:edit_task 描述一处修改的目标文件与动作>>"],
+        source_fact_bindings=[
+            dict(
+                source_anchor=c["anchor"],
+                quote=c["text"],
+                tex_location="<<FILL:main.tex:行号>>",
+            )
+            for c in candidates[:3]
+        ]
+        or [dict(source_anchor=anchor, quote=quote, tex_location="<<FILL:main.tex:行号>>")],
+        human_confirmation_policy="缺失字段与数值改动一律登记 human_confirmation_items，待作者确认。",
+    )
+    write(w / "edit_and_build_plan_skeleton.json", plan)
+    payload = dict(
+        provenance_bindings=[
+            dict(
+                item_type="text",
+                source_anchor=anchor,
+                quote=quote,
+                tex_location="<<FILL:main.tex:行号>>",
+                tex_value_or_citation="<<FILL:TeX 中的对应值或引用键>>",
+            )
+        ],
+        resolved_fixes=["<<FILL:resolved_fix 修改前后对照>>"],
+        unresolved_exceptions=[],
+        human_confirmation_items=[],
+        claims=[
+            dict(
+                id="C%02d" % (i + 1),
+                category=cat,
+                text="<<FILL:claim 单句结论，须有证据>>",
+                anchors=[c["anchor"] for c in candidates[:1]] or [anchor],
+            )
+            for i, cat in enumerate(
+                "structure_and_packages math_and_tables citations_and_refs "
+                "compilation_and_repro source_provenance limitations_and_human_checks".split()
+            )
+        ],
+        uncertainty=["<<FILL:uncertainty 适用边界>>"],
+        contract_values={},
+    )
+    write(w / "tex_audit_payload_skeleton.json", payload)
+    if a.scaffold_draft:
+        write(
+            w / "draft_skeleton.md",
+            "# 交付短稿骨架\n\n"
+            "## 结论\n\n<<FILL:一句有证据的核心结论，引用 [C01] 等编号>>\n\n"
+            "## 修改摘要\n\n<<FILL:逐条列出修改与对应来源锚点>>\n\n"
+            "## 局限与待人工确认\n\n<<FILL:材料缺口、未验证项与适用边界>>\n",
+        )
+    trace(w, "tex_skeleton", main_tex=main, candidates=len(candidates))
+    print("skeletons:", w / "edit_and_build_plan_skeleton.json", w / "tex_audit_payload_skeleton.json")
+    return 0
+
+
 def main():
     p = parser()
     p.add_argument("--exclude", nargs="*", default=[])
-    inventory(p.parse_args())
+    p.add_argument("--bootstrap", action="store_true")
+    p.add_argument("--emit-skeleton", action="store_true")
+    p.add_argument("--scaffold-draft", action="store_true")
+    a = p.parse_args()
+    if a.bootstrap:
+        return bootstrap(a)
+    if a.input:
+        inventory(a)
+    elif not (a.emit_skeleton or a.scaffold_draft):
+        raise ValueError("--input required")
+    if a.emit_skeleton or a.scaffold_draft:
+        return emit_skeleton(a)
+    return 0
 
 
 if __name__ == "__main__":

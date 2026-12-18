@@ -1,6 +1,12 @@
 # 可复核的 LaTeX 写作与编译 · 1.0
 
-在包根目录执行 `python3 -B examples/run_minimal_demo.py`。合成回放自动清理临时目录，输出三份 SHA-256 和实际状态。附加 --stdlib-only 可禁用本次回放的外部程序。自检见 scripts/self_check.py，它会主动对照两条路径。
+在包根目录执行 `python3 -B examples/run_minimal_demo.py`。合成回放自动清理临时目录，输出三份 SHA-256 和实际状态。附加 `--keep-out /tmp/latex_demo` 可保留 `work/` 与 `output/` 全部产物并打印关键路径，供评审检查 report.md、result.json、CSV 与 compiled_preview。附加 --stdlib-only 可禁用本次回放的外部程序。自检见 scripts/self_check.py，它会主动对照两条路径。
+
+## 3 步替换自己的输入数据
+
+1. 把自己的工单与材料放进独立输入目录（如 `/input`）：`case.json`（含 case_id 与 output_contract）、`task.md`、稿件 `.tex/.bib` 或底稿、数据表与说明文件；不要改动包内示例。
+2. 按 SKILL.md Step 0–1 运行 `tex_project_inventory.py --bootstrap` 与 `--emit-skeleton --scaffold-draft`，把生成的 `*_skeleton.json` 复制为终稿计划与载荷，只填真实值；Step 2 编辑 `edited_src` 工作副本。
+3. 依次执行静态审计、编译、对账、回滚校验、导出与签发（下方流水线）；每步先看退出码，退 2 查对应工作报告，环境缺失按硬停止规则签发 partial。
 
 ## 依赖与边界
 
@@ -17,7 +23,9 @@ I=/input
 W=/app/work
 O=/app/output
 C=$I/case.json
+python3 -B "$D/tex_project_inventory.py" --bootstrap --input "$I" --case "$C" --work "$W" --output "$O"
 python3 -B "$D/tex_project_inventory.py" --input "$I" --case "$C" --work "$W" --output "$O"
+python3 -B "$D/tex_project_inventory.py" --work "$W" --emit-skeleton --scaffold-draft
 python3 -B "$D/inspect_tex_source.py" --work "$W" --sources --limit 20
 # 依据实际材料编辑工作副本与计划
 python3 -B "$D/tex_structure_and_bib_auditor.py" --work "$W" --src "$W/edited_src" --plan "$W/edit_and_build_plan.json"

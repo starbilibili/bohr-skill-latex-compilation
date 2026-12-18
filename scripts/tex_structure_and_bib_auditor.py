@@ -373,6 +373,11 @@ def audit(w, plan):
 
     for e in validate_against_contract(plan, schema("edit_and_build_plan")):
         add("plan_schema", detail=e)
+    for e in placeholder_scan(plan):
+        add("placeholder_text", detail=e)
+    if (w / "draft.md").is_file():
+        for e in placeholder_scan(textfile(w / "draft.md")):
+            add("placeholder_text", detail="draft.md " + e)
     if not main.endswith(".tex") or not safe(src, main).is_file():
         add("missing_main")
         edges = {}
@@ -538,27 +543,59 @@ def main():
     a = p.parse_args()
     w, src = paths(a)
     file = w / "edit_and_build_plan.json"
-    plan = obj(load(a.plan or file))
-    if a.plan and a.plan != file:
-        write(file, plan)
+    errors = []
+    try:
+        plan = obj(load(a.plan or file))
+        if a.plan and a.plan != file:
+            write(file, plan)
+    except Exception as e:
+        plan = {}
+        errors.append("plan_unreadable:" + type(e).__name__ + " " + str(e)[:160])
     (w / "tex_plan_lock.json").unlink(missing_ok=True)
-    if a.apply_safe_fixes and "escape_percent" in arr(plan.get("safe_fixes")):
-        hist = w / "_audit/safe_fixes.jsonl"
-        events = readlines(hist) if hist.exists() else []
-        for k in tree(src):
-            if not k.endswith(".tex"):
-                continue
-            s = textfile(src / k)
-            pos = []
-            mask(s, pos)
-            for i in reversed(pos):
-                events.append(dict(file=k, line=s.count("\n", 0, i) + 1, action="escape_percent"))
-                s = s[:i] + "\\" + s[i:]
-            if pos:
-                write(src / k, s)
-        write(hist, lines(events))
-    stage_figures(w, src, string(plan.get("main_tex")))
-    report = audit(w, plan)
+    try:
+        if a.apply_safe_fixes and "escape_percent" in arr(plan.get("safe_fixes")):
+            hist = w / "_audit/safe_fixes.jsonl"
+            events = readlines(hist) if hist.exists() else []
+            for k in tree(src):
+                if not k.endswith(".tex"):
+                    continue
+                s = textfile(src / k)
+                pos = []
+                mask(s, pos)
+                for i in reversed(pos):
+                    events.append(dict(file=k, line=s.count("\n", 0, i) + 1, action="escape_percent"))
+                    s = s[:i] + "\\" + s[i:]
+                if pos:
+                    write(src / k, s)
+            write(hist, lines(events))
+        stage_figures(w, src, string(plan.get("main_tex")))
+    except Exception as e:
+        errors.append("prefix_stage:" + type(e).__name__ + " " + str(e)[:160])
+    try:
+        report = audit(w, plan)
+    except Exception as e:
+        report = dict(
+            dependencies={},
+            packages=[],
+            labels={},
+            refs=[],
+            citations=[],
+            bib={},
+            table_count=0,
+            issues=[],
+        )
+        errors.append("audit_failed:" + type(e).__name__ + " " + str(e)[:160])
+    for e in errors:
+        report["issues"].append(
+            dict(
+                category="stage_error",
+                file=string(plan.get("main_tex")),
+                line=0,
+                detail=e,
+                severity="blocking",
+            )
+        )
+    report["blocking_issues"] = [v for v in report["issues"] if v["severity"] == "blocking"]
     write(w / "static_audit_report.json", report)
     trace(w, "tex_static_audit", sha256=hashfile(w / "static_audit_report.json"))
     print("blocking", len(report["blocking_issues"]), str(report["blocking_issues"])[:400])

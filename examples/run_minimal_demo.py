@@ -57,7 +57,25 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--stdlib-only", action="store_true")
     p.add_argument("--engine", choices=list(RULES["engines"]))
+    p.add_argument("--keep-out", type=Path, metavar="DIR")
     a = p.parse_args()
+    if a.keep_out:
+        root = a.keep_out.resolve()
+        if root.is_relative_to(ROOT):
+            raise ValueError("--keep-out must stay outside the submission package")
+        ensure_dir(root)
+        result = replay(root, a.stdlib_only, engine=a.engine)
+        print(dump(result))
+        for k in (
+            "work/gate_report.json",
+            "work/build_result.json",
+            "output/result.json",
+            "output/report.md",
+            "output/final_reply_brief.md",
+            "output/manuscript_src",
+        ):
+            print("kept:", root / k)
+        return
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         print(dump(replay(Path(tmp).resolve(), a.stdlib_only, engine=a.engine)))
 

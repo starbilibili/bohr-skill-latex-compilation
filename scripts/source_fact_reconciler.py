@@ -92,10 +92,14 @@ def verify_numbers(value, build=None, static=None, allowed=()):
     structured(value)
     for s in prose(value):
         # Remove only the local repair or unmeasured count, never the rest of a claim.
-        s = re.sub(
-            r"(?:修复|修正|纠正|补全|补齐|解决|更正|修补|处理|新增|删除|调整|重排|修订|fixed|resolved|corrected|added|restored|repaired)\s*了?\s*"
+        rep_item = (
             r"\d+\s*(?:个|处|条|项|张)?\s*(?:表格?|图表|交叉引用|引用|公式|编译|缺失|缺少|缺漏|字段|错误|警告|问题|标签|宏包|"
-            r"(?:missing\s+)?(?:tables?|figures?|errors?|warnings?|fields?|issues?|citations?|references?)\b)",
+            r"(?:missing\s+)?(?:tables?|figures?|equations?|formulas?|errors?|warnings?|fields?|issues?|citations?|references?|macros?|labels?)\b)"
+        )
+        s = re.sub(
+            r"(?:修复|修正|纠正|补全|补齐|解决|更正|修补|处理|新增|删除|调整|重排|修订|fixed|resolved|corrected|added|restored|repaired|updated)\s*了?\s*"
+            + rep_item
+            + r"(?:\s*(?:,|and|和|与|及|、)\s*" + rep_item + r")*",
             " ",
             s,
             flags=re.I,
@@ -555,6 +559,8 @@ def reconcile(w, payload, static, build, draft=""):
     ]
     bad += overclaim_scan(agent, build.get("compile_status") == "compiled_converged")
     bad += verify_numbers(agent + [{"uncertainty": payload.get("uncertainty")}], build, static, allowed)
+    bad += placeholder_scan(payload)
+    bad += placeholder_scan(draft)
     return dict(
         rows=rows,
         claims=claims,
@@ -572,23 +578,57 @@ def main():
     w, src = paths(a)
     from tex_structure_and_bib_auditor import audit
 
-    plan = load(w / "frozen_edit_plan.json")
-    static = audit(w, plan)
-    payload = obj(load(a.payload or w / "tex_audit_payload.json"))
-    if a.payload and a.payload != w / "tex_audit_payload.json":
-        write(w / "tex_audit_payload.json", payload)
-    r = reconcile(
-        w,
-        payload,
-        static,
-        load(w / "build_result.json"),
-        textfile(w / "draft.md") if (w / "draft.md").exists() else "",
-    )
-    if locks(w) != load(w / "tex_plan_lock.json"):
-        r["blocking_issues"].append("lock drift")
+    errors = []
+    try:
+        plan = load(w / "frozen_edit_plan.json")
+    except Exception as e:
+        plan = {}
+        errors.append("plan_unreadable:" + type(e).__name__ + " " + str(e)[:160])
+    try:
+        static = audit(w, plan)
+    except Exception as e:
+        static = dict(bib={}, issues=[], blocking_issues=[])
+        errors.append("audit_failed:" + type(e).__name__ + " " + str(e)[:160])
+    try:
+        payload = obj(load(a.payload or w / "tex_audit_payload.json"))
+        if a.payload and a.payload != w / "tex_audit_payload.json":
+            write(w / "tex_audit_payload.json", payload)
+    except Exception as e:
+        payload = {}
+        errors.append("payload_unreadable:" + type(e).__name__ + " " + str(e)[:160])
+    try:
+        build = load(w / "build_result.json")
+    except Exception as e:
+        build = {}
+        errors.append("build_unreadable:" + type(e).__name__ + " " + str(e)[:160])
+    draft = textfile(w / "draft.md") if (w / "draft.md").exists() else ""
+    try:
+        r = reconcile(w, payload, static, build, draft)
+    except Exception as e:
+        r = dict(
+            rows=[],
+            claims=arr(payload.get("claims")),
+            blocking_issues=[],
+            human_confirmation_items=arr(payload.get("human_confirmation_items")),
+            allowed=[],
+            changes=arr(payload.get("resolved_fixes")),
+            diff_sha256="",
+        )
+        errors.append("reconcile_failed:" + type(e).__name__ + " " + str(e)[:160])
+    try:
+        if locks(w) != load(w / "tex_plan_lock.json"):
+            r["blocking_issues"].append("lock drift")
+    except Exception as e:
+        r["blocking_issues"].append("lock_unverifiable:" + type(e).__name__ + " " + str(e)[:120])
+    r["blocking_issues"] = unique(arr(r["blocking_issues"]) + errors)
     write(w / "reconciled_provenance.json", r)
     write(w / "changelog.json", r["changes"])
-    write(w / "manuscript_diff.patch", diff(w))
+    try:
+        write(w / "manuscript_diff.patch", diff(w))
+    except Exception as e:
+        write(w / "manuscript_diff.patch", "")
+        r["blocking_issues"].append("diff_failed:" + type(e).__name__ + " " + str(e)[:120])
+        write(w / "reconciled_provenance.json", r)
     write(w / "fact_provenance_table.csv", csv_text(r["rows"], FACT))
     write(
         w / "verified_tex_snippet.md",

@@ -29,6 +29,10 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def estimate_tokens(s):
+    return math.ceil(sum(0.25 if ord(ch) < 128 else 1.5 for ch in s))
+
+
 def hashfile(path):
     h = hashlib.sha256()
     with open(path, "rb") as stream:
@@ -961,7 +965,11 @@ def xlsx(path):
 
 
 KEYS = set(
-    "properties required type enum const additionalProperties oneOf anyOf allOf items $ref $defs definitions nullable pattern minimum maximum minLength maxLength minItems maxItems uniqueItems".split()
+    "properties required type enum const additionalProperties oneOf anyOf allOf items $ref $defs definitions "
+    "nullable pattern minimum maximum minLength maxLength minItems maxItems uniqueItems not patternProperties "
+    "minProperties maxProperties dependentRequired dependentSchemas contains minContains maxContains "
+    "prefixItems unevaluatedProperties unevaluatedItems propertyNames if then else $anchor $dynamicRef "
+    "$comment contentMediaType contentEncoding exclusiveMinimum exclusiveMaximum multipleOf".split()
 )
 
 
@@ -977,7 +985,9 @@ def discover_output_contract(case_obj, notes=None):
         return x
 
     d = parse(obj(case_obj).get("output_contract"))
-    if not d:
+    if isinstance(d, bool):
+        return d
+    if d is None or isinstance(d, (dict, str, list)) and not d:
         return schema("result_fallback")
     for _ in range(6):
         if not isinstance(d, dict):
@@ -994,13 +1004,17 @@ def discover_output_contract(case_obj, notes=None):
                     "response_schema",
                     "result_json_schema",
                 )
-                if isinstance((v := parse(d.get(k))), dict) and KEYS.intersection(v)
+                if isinstance((v := parse(d.get(k))), bool)
+                or isinstance(v, dict)
+                and KEYS.intersection(v)
             ),
             None,
         )
-        if not child:
+        if child is None:
             break
         d = child
+    if isinstance(d, bool):
+        return d
     if isinstance(d, dict) and KEYS.intersection(d):
         return d
     fields = obj(obj(d).get("fields")) or obj(d)
@@ -1014,28 +1028,64 @@ def discover_output_contract(case_obj, notes=None):
     return {"type": "object", "properties": props}
 
 
+def json_eq(a, b):
+    if isinstance(a, bool) != isinstance(b, bool):
+        return False
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(json_eq(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(json_eq(a[k], b[k]) for k in a)
+    return a == b
+
+
 def resolve_spec(s, root):
+    if isinstance(s, bool):
+        return s
     s = obj(s)
     seen = set()
-    while "$ref" in s:
+    while isinstance(s, dict) and "$ref" in s:
         ref = s["$ref"]
-        if not string(ref).startswith("#/") or ref in seen:
+        if ref == "#" and ref not in seen:
+            target = root
+        elif string(ref).startswith("#/") and ref not in seen:
+            target = root
+            for k in ref[2:].split("/"):
+                k = k.replace("~1", "/").replace("~0", "~")
+                if isinstance(target, dict) and k in target:
+                    target = target[k]
+                elif isinstance(target, list) and k.isdigit() and int(k) < len(target):
+                    target = target[int(k)]
+                else:
+                    raise ValueError("unsupported reference")
+        else:
             raise ValueError("unsupported reference")
         seen.add(ref)
-        v = root
-        for k in ref[2:].split("/"):
-            v = v[k.replace("~1", "/").replace("~0", "~")]
-        s = {**obj(v), **{k: x for k, x in s.items() if k != "$ref"}}
+        siblings = {k: x for k, x in s.items() if k != "$ref"}
+        if isinstance(target, bool):
+            s = target if target is False or not siblings else siblings
+        else:
+            s = {**obj(target), **siblings}
     return s
 
 
 def validate_against_contract(value, contract, notes=None):
     errors = []
 
-    def check(v, s, p):
+    def bound(s, k):
+        v = s.get(k)
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+    def check(v, s, p, depth=0):
+        try:
+            s = resolve_spec(s, contract)
+        except ValueError as exc:
+            return [p + " " + str(exc)]
         if s is False:
             return [p + " forbidden"]
-        s = resolve_spec(s, contract)
+        if s is True:
+            return []
+        if depth > 80:
+            return [p + " recursion"]
         if notes is not None:
             for k in (
                 s.keys() - KEYS - set("$schema $id title description default examples format".split())
@@ -1053,28 +1103,103 @@ def validate_against_contract(value, contract, notes=None):
         ):
             return [p + " type"]
         e = []
-        if "enum" in s and v not in arr(s["enum"]) or "const" in s and v != s["const"]:
+        if (
+            "enum" in s
+            and not any(json_eq(v, x) for x in arr(s["enum"]))
+            or "const" in s
+            and not json_eq(v, s["const"])
+        ):
             e.append(p + " enum/const")
         for k in ("anyOf", "oneOf", "allOf"):
             if k in s:
                 opts = arr(s[k])
-                n = sum(not check(v, o, p) for o in opts)
+                n = sum(not check(v, o, p, depth + 1) for o in opts)
                 if not n or k == "oneOf" and n != 1 or k == "allOf" and n != len(opts):
                     e.append(p + " " + k)
+        if "not" in s and not check(v, s["not"], p, depth + 1):
+            e.append(p + " not")
+        if "if" in s:
+            branch = s.get("then") if not check(v, s["if"], p, depth + 1) else s.get("else")
+            if branch is not None:
+                e += check(v, branch, p, depth + 1)
         if isinstance(v, dict):
             props = obj(s.get("properties"))
             for k in arr(s.get("required")):
                 if k not in v:
                     e.append(p + " missing " + str(k))
+            for k, deps in obj(s.get("dependentRequired")).items():
+                if k in v:
+                    for dep in arr(deps):
+                        if dep not in v:
+                            e.append(p + " missing " + str(dep))
+            patterns = obj(s.get("patternProperties"))
             for k, x in v.items():
-                e += check(x, props[k] if k in props else s.get("additionalProperties"), p + "." + k)
+                spec = props[k] if k in props else s.get("additionalProperties")
+                e += check(x, spec, p + "." + k, depth + 1)
+                for pat, sub in patterns.items():
+                    try:
+                        hit = re.search(pat, k)
+                    except re.error:
+                        e.append(p + " invalid pattern")
+                        continue
+                    if hit:
+                        e += check(x, sub, p + "." + k, depth + 1)
+                if "propertyNames" in s:
+                    e += check(k, s["propertyNames"], p + "." + k, depth + 1)
+            for k, sub in obj(s.get("dependentSchemas")).items():
+                if k in v:
+                    e += check(v, sub, p, depth + 1)
+            if "unevaluatedProperties" in s:
+                known = set(props)
+                extra_subs = list(arr(s.get("allOf")))
+                for dk, dsub in obj(s.get("dependentSchemas")).items():
+                    if dk in v:
+                        extra_subs.append(dsub)
+                if "if" in s:
+                    br = s.get("then") if not check(v, s["if"], p, depth + 1) else s.get("else")
+                    if br is not None:
+                        extra_subs.append(br)
+                for b in extra_subs:
+                    try:
+                        bs = resolve_spec(b, contract)
+                    except ValueError:
+                        bs = {}
+                    if isinstance(bs, dict):
+                        known.update(obj(bs.get("properties")))
+                for k, x in v.items():
+                    if k in known:
+                        continue
+                    matched_pat = False
+                    for pat in patterns:
+                        try:
+                            if re.search(pat, k):
+                                matched_pat = True
+                                break
+                        except re.error:
+                            pass
+                    if not matched_pat:
+                        e += check(x, s["unevaluatedProperties"], p + "." + k, depth + 1)
+            lo, hi = bound(s, "minProperties"), bound(s, "maxProperties")
+            if lo is not None and len(v) < lo or hi is not None and len(v) > hi:
+                e.append(p + " bounds")
         if isinstance(v, list):
+            prefix = arr(s.get("prefixItems"))
             for i, x in enumerate(v):
-                e += check(x, s.get("items"), p + f"[{i}]")
+                spec = prefix[i] if i < len(prefix) else s.get("items")
+                e += check(x, spec, p + f"[{i}]", depth + 1)
+            if "contains" in s:
+                n = sum(not check(x, s["contains"], p, depth + 1) for x in v)
+                lo, hi = bound(s, "minContains"), bound(s, "maxContains")
+                if n < (1 if lo is None else lo) or hi is not None and n > hi:
+                    e.append(p + " contains")
             if s.get("uniqueItems") and len(set(map(signature, v))) != len(v):
                 e.append(p + " duplicates")
-        if isinstance(v, str) and s.get("pattern") and not re.search(s["pattern"], v):
-            e.append(p + " pattern")
+        if isinstance(v, str) and s.get("pattern"):
+            try:
+                if not re.search(s["pattern"], v):
+                    e.append(p + " pattern")
+            except re.error:
+                e.append(p + " invalid pattern")
         if isinstance(v, (str, list, int, float)):
             lo, hi = (
                 ("minimum", "maximum")
@@ -1082,19 +1207,84 @@ def validate_against_contract(value, contract, notes=None):
                 else ("minItems", "maxItems") if isinstance(v, list) else ("minLength", "maxLength")
             )
             n = len(v) if isinstance(v, (str, list)) else v
-            if lo in s and n < s[lo] or hi in s and n > s[hi]:
+            low, high = bound(s, lo), bound(s, hi)
+            if low is not None and n < low or high is not None and n > high:
                 e.append(p + " bounds")
         return e
 
     return check(value, contract, "$")
 
 
+def status_values(spec, contract):
+    try:
+        spec = resolve_spec(spec, contract)
+    except ValueError:
+        return []
+    if not isinstance(spec, dict):
+        return []
+    out = ([spec["const"]] if "const" in spec else []) + arr(spec.get("enum"))
+    for k in ("anyOf", "oneOf", "allOf"):
+        for option in arr(spec.get(k)):
+            out += status_values(option, contract)
+    return unique(out)
+
+
+def effective_root(contract, value=None, depth=0):
+    if depth > 16:
+        return {}
+    try:
+        root = resolve_spec(contract, contract)
+    except ValueError:
+        return {}
+    if not isinstance(root, dict):
+        return {}
+    props = dict(obj(root.get("properties")))
+    closed = root.get("additionalProperties") is False
+    for b in arr(root.get("allOf")):
+        try:
+            rb = resolve_spec(b, contract)
+        except ValueError:
+            continue
+        sub = effective_root(rb, value, depth + 1)
+        props.update(obj(sub.get("properties")))
+        if sub.get("additionalProperties") is False:
+            closed = True
+    for k in ("oneOf", "anyOf"):
+        opts = arr(root.get(k))
+        if opts and isinstance(value, dict):
+            best = None
+            for o in opts:
+                try:
+                    ro = resolve_spec(o, contract)
+                except ValueError:
+                    continue
+                if isinstance(ro, dict):
+                    rp = obj(ro.get("properties"))
+                    req = arr(ro.get("required"))
+                    score = (
+                        int(not validate_against_contract(value, ro)),
+                        sum(1 for rk in req if rk in value),
+                        sum(1 for pk in rp if pk in value),
+                    )
+                    if best is None or score > best[0]:
+                        best = (score, ro)
+            if best is not None:
+                sub = effective_root(best[1], value, depth + 1)
+                props.update(obj(sub.get("properties")))
+                if sub.get("additionalProperties") is False:
+                    closed = True
+    out = dict(root)
+    out["properties"] = props
+    if closed:
+        out["additionalProperties"] = False
+    return out
+
+
 def status_of(result, contract, partial):
-    root = resolve_spec(contract, contract)
+    root = effective_root(contract, result)
     props = obj(root.get("properties"))
     if root.get("additionalProperties") is False and "status" not in props:
         return
-    spec = resolve_spec(props.get("status"), contract)
     names = (
         (
             "partial",
@@ -1110,21 +1300,101 @@ def status_of(result, contract, partial):
         if partial
         else ("complete", "completed", "ok", "success", "done", "通过", "完成")
     )
-    choices = arr(spec.get("enum"))
-    result["status"] = next((x for x in choices if string(x).lower() in names), names[0])
+    choices = status_values(props.get("status"), contract)
+    current = result.get("status")
+    if partial and current in choices and string(current).lower() in names:
+        return
+    pick = next((x for x in choices if string(x).lower() in names), None)
+    if pick is None:
+        pick = current if current in choices else choices[0] if choices else names[0]
+    result["status"] = pick
 
 
-def downgrade(result, errors, contract):
+def downgrade_result(result, errors, contract):
+    original = copy.deepcopy(result)
     result = copy.deepcopy(result)
     status_of(result, contract, True)
+    root = effective_root(contract, result)
+    props = obj(root.get("properties"))
+    closed = root.get("additionalProperties") is False
+    text = "blocking_issues: " + "; ".join(str(v) for v in errors)
     for key in ("uncertainty", "change_records"):
-        if key not in result and contract.get("additionalProperties") is False:
+        if closed and key not in props:
             continue
+        spec = resolve_spec(props[key], contract) if key in props else {}
+        spec = spec if isinstance(spec, dict) else {}
+        ts = aslist(spec.get("type"))
         old = result.get(key)
         if isinstance(old, dict):
+            if spec.get("additionalProperties") is False and "blocking_issues" not in obj(
+                spec.get("properties")
+            ):
+                continue
             old["blocking_issues"] = errors
         elif isinstance(old, str):
-            result[key] = old + " blocking_issues " + str(errors)
-        else:
-            result[key] = aslist(old) + [{"blocking_issues": errors}]
-    return result
+            result[key] = (old + " " if old else "") + text
+        elif isinstance(old, list) or not ts or "array" in ts:
+            items = resolve_spec(spec.get("items"), contract)
+            items = items if isinstance(items, dict) else {}
+            its = aslist(items.get("type"))
+            if "string" in its:
+                entry = text
+            elif not its or "object" in its:
+                if items.get("additionalProperties") is False and "blocking_issues" not in obj(
+                    items.get("properties")
+                ):
+                    continue
+                entry = {"blocking_issues": errors}
+            else:
+                continue
+            result[key] = aslist(old) + [entry]
+        elif "string" in ts:
+            result[key] = text
+        elif "object" in ts:
+            if spec.get("additionalProperties") is False and "blocking_issues" not in obj(
+                spec.get("properties")
+            ):
+                continue
+            result[key] = {"blocking_issues": errors}
+    if not validate_against_contract(result, contract):
+        return result
+    fallback = copy.deepcopy(original)
+    status_of(fallback, contract, True)
+    if not validate_against_contract(fallback, contract):
+        return fallback
+    return original
+
+
+downgrade = downgrade_result
+
+
+PLACEHOLDER = re.compile(
+    r"<<FILL:|\b(?:TODO|TBD|FIXME)\b|__FILL|待补充|待填写|\[PLACEHOLDER\]|lorem\s+ipsum", re.I
+)
+PLACEHOLDER_EXEMPT = {
+    "quote",
+    "source_value_or_quote",
+    "human_confirmation_items",
+    "unresolved_exceptions",
+}
+
+
+def placeholder_scan(value, exempt=PLACEHOLDER_EXEMPT):
+    bad = []
+
+    def visit(v, key):
+        if key in exempt or str(key).endswith("_quote"):
+            return
+        if isinstance(v, str):
+            m = PLACEHOLDER.search(v)
+            if m:
+                bad.append("placeholder:" + str(key or "text") + ":" + m[0].strip())
+        elif isinstance(v, list):
+            for x in v:
+                visit(x, key)
+        elif isinstance(v, dict):
+            for k, x in v.items():
+                visit(x, k)
+
+    visit(value, "")
+    return unique(bad)

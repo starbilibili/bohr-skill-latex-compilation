@@ -47,27 +47,82 @@ def claim_line(c):
     return f"[{c['id']}] {c['text']} " + " | ".join(a[:12]) + tail
 
 
+def md_table(headers, rows):
+    def cell(v):
+        return str(v).replace("|", "\\|").replace("\n", " ")
+
+    out = ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
+    out += ["| " + " | ".join(cell(v) for v in row) + " |" for row in rows]
+    return "\n".join(out)
+
+
+def bullet(v, limit=160):
+    d = obj(v)
+    s = string(d.get("detail") or d.get("fix") or d.get("action")) or (
+        json.dumps(v, ensure_ascii=False, separators=(",", ":")) if not isinstance(v, str) else v
+    )
+    s = " ".join(s.split())
+    return s if len(s) <= limit else s[: limit - 1] + "…"
+
+
 def render(inv, st, b, r, plan, draft, limits):
+    deps = md_table(
+        ["文件", "直接依赖"],
+        [(k, ", ".join(v) or "无") for k, v in st["dependencies"].items()],
+    )
+    pkgs = md_table(
+        ["宏包", "来源", "行", "选项"],
+        [(p["name"], p["file"], p["line"], ",".join(p["options"]) or "-") for p in st["packages"]],
+    )
+    changes = "\n".join("- " + bullet(v) for v in r["changes"]) or "- 本次无源码改动。"
+    issues = st["issues"]
+    issue_table = md_table(
+        ["位置", "类别", "级别", "摘要"],
+        [
+            (f"{v['file']}:{v['line']}", v["category"], v["severity"], bullet(v.get("detail"), 80))
+            for v in issues[:20]
+        ],
+    )
+    issue_tail = (
+        f"\n共 {len(issues)} 条，其余见 static_audit_report.json 与 tex_diagnostics_matrix.csv。"
+        if len(issues) > 20
+        else "\n完整清单见 static_audit_report.json。"
+    )
+    causes = "\n".join(
+        "- " + bullet(f"{v.get('file', '')}:{v.get('line', 0)} {v.get('category', '')} {v.get('detail', v)}")
+        for v in b["root_causes"][:12]
+    ) or "- 无编译根因记录。"
+    review = "\n".join("- " + bullet(v) for v in (limits + r["human_confirmation_items"])[:16])
+    review_tail = "\n逐项来源与待核字段见 fact_and_citation_audit.csv。"
     intro = [
         (
             "工程与模板",
-            f"{inv['authoring_mode']} · {plan['main_tex']} · {plan['template_cls']}\n{dump(st['dependencies'])}探测到 "
-            + ", ".join(inv["toolchain"]["tools"]),
+            f"{inv['authoring_mode']} · 主稿 {plan['main_tex']} · 模板 {plan['template_cls']}\n\n"
+            + deps
+            + "\n\n探测到工具："
+            + (", ".join(inv["toolchain"]["tools"]) or "无"),
         ),
-        ("导言区与迁移", " → ".join(v["name"] for v in st["packages"]) + "\n" + dump(r["changes"])),
+        (
+            "导言区与迁移",
+            "加载顺序：" + (" → ".join(v["name"] for v in st["packages"]) or "无") + "\n\n"
+            + pkgs
+            + "\n\n修改对照：\n"
+            + changes,
+        ),
         ("公式、单位与三线表", f"表格环境 {st['table_count']}，逐项修改见 tex_diagnostics_matrix.csv。"),
         (
             "引用与书目",
-            f"引用键 {len(st['citations'])}，交叉引用 {len(st['refs'])}。\n" + dump(st["issues"]),
+            f"引用键 {len(st['citations'])}，交叉引用 {len(st['refs'])}。\n\n" + issue_table + issue_tail,
         ),
         (
             "编译与复现",
-            f"{b['compile_status']} · {plan['target_engine']} / {plan['bib_backend']} · {b['tex_passes']} 轮\nsh build.sh · build_repro_manifest.json\n"
-            + dump(b["root_causes"]),
+            f"{b['compile_status']} · {plan['target_engine']} / {plan['bib_backend']} · {b['tex_passes']} 轮 · {b['errors_count']} 错误\n\n"
+            + causes
+            + "\n\n复跑：sh build.sh；版本与逐轮哈希见 build_repro_manifest.json。",
         ),
         (
             "来源、限制与人工确认",
-            "fact_and_citation_audit.csv\n" + dump(limits + r["human_confirmation_items"]),
+            review + review_tail,
         ),
         (
             "证据链与回滚",
@@ -86,13 +141,68 @@ def render(inv, st, b, r, plan, draft, limits):
     )
 
 
+_DROP = object()
+
+
+def merge_spec(spec, contract, value, depth=0):
+    spec = resolve_spec(spec, contract)
+    if not isinstance(spec, dict) or depth > 24:
+        return spec
+    out = {k: v for k, v in spec.items() if k not in ("allOf", "anyOf", "oneOf")}
+    branches = list(arr(spec.get("allOf")))
+    for key in ("anyOf", "oneOf"):
+        opts = [resolve_spec(o, contract) for o in arr(spec.get(key))]
+        if opts:
+            def score_branch(o):
+                if isinstance(o, bool):
+                    return (1 if o else -1, 0, 0, 0)
+                ts = aslist(o.get("type"))
+                type_ok = not ts or any(
+                    t in TYPES
+                    and isinstance(value, TYPES[t])
+                    and not (isinstance(value, bool) and t in ("number", "integer"))
+                    for t in ts
+                )
+                valid_ok = int(not validate_against_contract(value, o))
+                if isinstance(value, dict):
+                    rp = obj(o.get("properties"))
+                    req = arr(o.get("required"))
+                    req_hit = sum(1 for rk in req if rk in value)
+                    prop_hit = sum(1 for pk in rp if pk in value)
+                else:
+                    req_hit = prop_hit = 0
+                non_null = int(ts != ["null"] and value is not None)
+                return (valid_ok, int(type_ok), req_hit, prop_hit + non_null)
+
+            branches.append(max(opts, key=score_branch))
+    for branch in branches:
+        merged = merge_spec(branch, contract, value, depth + 1)
+        if merged is False:
+            return False
+        if not isinstance(merged, dict):
+            continue
+        out["properties"] = {**obj(out.get("properties")), **obj(merged.get("properties"))}
+        out["required"] = unique(arr(out.get("required")) + arr(merged.get("required")))
+        if "type" not in out and "type" in merged:
+            out["type"] = merged["type"]
+        if merged.get("additionalProperties") is False:
+            out["additionalProperties"] = False
+        for k in ("items", "nullable", "enum", "const", "pattern"):
+            if k in merged and k not in out:
+                out[k] = merged[k]
+    return out
+
+
 def project(contract, base, extra):
-    root = resolve_spec(contract, contract)
-    props = obj(root.get("properties"))
-    closed = root.get("additionalProperties") is False
     d = {**extra, **base}
+    root = merge_spec(contract, contract, d)
+    root = root if isinstance(root, dict) else {}
+    props = obj(root.get("properties"))
+    required = arr(root.get("required"))
+    closed = root.get("additionalProperties") is False
     if "summary" in props:
-        types = aslist(resolve_spec(props["summary"], contract).get("type"))
+        spec = merge_spec(props["summary"], contract, d.get("summary"))
+        types = aslist(spec.get("type")) if isinstance(spec, dict) else []
         d["summary"] = extra.get("summary") or (
             base["compile_summary"]
             if "object" in types and "string" not in types
@@ -102,41 +212,74 @@ def project(contract, base, extra):
                 else base["compile_status"]
             )
         )
+
+    def cast(v, spec, req):
+        spec = merge_spec(spec, contract, v)
+        if spec is False:
+            return _DROP
+        if spec is True or not isinstance(spec, dict):
+            return v
+        ts = [t for t in aslist(spec.get("type")) if t != "null"]
+        nullable = "null" in aslist(spec.get("type")) or spec.get("nullable")
+        if v is None and not req and not nullable:
+            return _DROP
+        if ts == ["string"] and isinstance(v, (list, dict)):
+            v = json.dumps(v, ensure_ascii=False, separators=(",", ":"))
+        if ts == ["array"] and isinstance(v, str):
+            v = [v]
+        if isinstance(v, dict):
+            sub = obj(spec.get("properties"))
+            closed_sub = spec.get("additionalProperties") is False
+            req_sub = arr(spec.get("required"))
+            out = {}
+            for k, x in v.items():
+                if closed_sub and k not in sub:
+                    continue
+                y = cast(x, sub[k] if k in sub else spec.get("additionalProperties", True), k in req_sub)
+                if y is not _DROP:
+                    out[k] = y
+            return out
+        if isinstance(v, list):
+            out = []
+            for x in v:
+                y = cast(x, spec.get("items", True), True)
+                if y is not _DROP:
+                    out.append(y)
+            return out
+        return v
+
     result = {}
     for k, v in d.items():
         if closed and k not in props:
             continue
-        if k in props:
-            spec = resolve_spec(props[k], contract)
-            ts = aslist(spec.get("type"))
-            if (
-                v is None
-                and k not in arr(root.get("required"))
-                and "null" not in ts
-                and not spec.get("nullable")
-            ):
-                continue
-            if ts == ["string"] and isinstance(v, (list, dict)):
-                v = dump(v).strip()
-            if ts == ["array"] and isinstance(v, str):
-                v = [v]
-        result[k] = v
+        y = cast(v, props.get(k, True), k in required)
+        if y is not _DROP:
+            result[k] = y
     status_of(result, contract, True)
     return result
 
 
-def brief(status, b, r):
-    first = next(iter(r["changes"]), "见修改清单")
-    review = next(iter(r["human_confirmation_items"]), "见报告")
-
-    def short(v, n):
-        return str(v).replace("\n", " ").encode()[:n].decode("utf8", "ignore")
-
-    return f"""{status} · {b['compile_status']}
-改动 {short(obj(first).get('detail') or first,40)}
-待核 {short(review,44)}
-在 /app/output/ 查看 manuscript_src/、result.json、report.md、tex_diagnostics_matrix.csv、fact_and_citation_audit.csv、tool_trace.json、final_reply_brief.md。复跑 sh build.sh。
-"""
+def brief(status, b, r, output_dir=None):
+    out = str(output_dir) if output_dir else "输出目录"
+    changes = arr(r.get("changes"))
+    first = next(iter(changes), None)
+    detail = obj(first).get("detail") or first or "见修改清单"
+    review = next(iter(arr(r.get("human_confirmation_items"))), "无待核项")
+    limit = next(iter(arr(b.get("missing_or_conflicting_materials"))), "版面与语义仍需作者复核")
+    head = f"{status} · {b['compile_status']} · {b['tex_passes']} 轮 TeX · {b['errors_count']} 错误\n"
+    tail = f"产物：{out}/result.json、report.md、manuscript_src/；复跑 sh build.sh；门禁见 work/gate_report.json。\n"
+    for caps in ((120, 100, 100), (60, 50, 50), (30, 25, 25), (0, 0, 0)):
+        middle = ""
+        if caps[0]:
+            middle = (
+                f"核心改动（{len(changes)} 项）：{bullet(detail, caps[0])}\n"
+                f"对账 {len(arr(r.get('rows')))} 条；待人工确认：{bullet(review, caps[1])}\n"
+                f"边界：{bullet(limit, caps[2])}\n"
+            )
+        s = head + middle + tail
+        if len(s) <= 1500 and estimate_tokens(s) <= 400:
+            return s
+    return head + tail
 
 
 def main():
@@ -216,7 +359,7 @@ def main():
     write(w / "candidate.json", candidate)
     write(o / "result.json", result)
     write(o / "report.md", report)
-    write(o / "final_reply_brief.md", brief("partial", b, r))
+    write(o / "final_reply_brief.md", brief("partial", b, r, o))
     write(o / "tex_diagnostics_matrix.csv", matrix(st, b, r["changes"]))
     write(o / "fact_and_citation_audit.csv", (w / "fact_provenance_table.csv").read_bytes())
     replicate(src, o / "manuscript_src")
