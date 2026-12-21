@@ -2,6 +2,7 @@
 
 from common import *
 from bounded_result import sync_bounded_result
+from harness_core.common_schema import prune_closed as _card_a_prune, with_status as _card_a_with_status
 from source_fact_reconciler import FACT, verify_numbers
 
 DIAG = "issue_id,stage,severity,category,root_cause_group,file,line,symbol_or_macro,detail,fix_status,linked_claim".split(
@@ -257,6 +258,8 @@ def project(contract, base, extra):
         if y is not _DROP:
             result[k] = y
     status_of(result, contract, True)
+    if "unevaluatedProperties" in json.dumps(contract):
+        result = _card_a_prune(result, contract, contract)
     return result
 
 

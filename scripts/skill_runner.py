@@ -659,7 +659,7 @@ def s13_audit_fn(ctx: PipelineContext, acc: ErrorAccumulator) -> dict[str, Any]:
     write_json(o / "gate_report.json", gate)
 
     case_obj = common.load(ctx.case_path)
-    schema, _ = discover_output_contract(case_obj)
+    schema = common.discover_output_contract(case_obj)
     pub = read_json(o / "result.json")
     card_a_errs = validate_against_contract(pub, schema, root_schema=schema, return_details=True)
     if card_a_errs:

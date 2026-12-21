@@ -2,6 +2,7 @@
 
 from contract_compiler import *
 from bounded_result import MAX_RESULT_BYTES, compact_result, sync_bounded_result
+from harness_core.common_schema import prune_closed as _card_a_prune
 from tex_structure_and_bib_auditor import audit
 from tex_project_inventory import walk
 from tex_compiler_runner import warning_bibtex
@@ -98,6 +99,10 @@ def examine(a, w, src, o):
     )
     final = copy.deepcopy(result)
     status_of(final, contract, not done)
+    if done and "unevaluatedProperties" in json.dumps(contract):
+        cand_full = {**c["extra"], **c["base"]}
+        status_of(cand_full, contract, False)
+        final = _card_a_prune(cand_full, contract, contract)
 
     @guard(1)
     def input_check():
