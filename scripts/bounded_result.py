@@ -95,22 +95,18 @@ def _prioritize_issues(issues: list[Any], cap: int) -> list[Any]:
     return sorted(issues, key=rank)[:cap]
 
 
-def _trim_item_strings(item: Any, max_len: int) -> Any:
+def _trim_item_strings(item: Any, max_len: int, *, list_cap: int = 8, protect_short: bool = True) -> Any:
     if isinstance(item, str):
         return _clip_str(item, max_len)
     if isinstance(item, list):
-        return [_trim_item_strings(x, max_len) for x in item[:12]]
+        return [_trim_item_strings(x, max_len, list_cap=max(1, list_cap // 2), protect_short=protect_short) for x in item[:list_cap]]
     if isinstance(item, dict):
         out = {}
         for k, v in item.items():
-            if k in ("case_id", "status", "id", "category", "compile_status", "anchor", "relpath"):
+            if protect_short and k in ("status", "id", "category", "compile_status") and isinstance(v, str) and len(v) <= 64:
                 out[k] = v
-            elif isinstance(v, list):
-                out[k] = [_trim_item_strings(x, max_len) for x in v[:6]]
-            elif isinstance(v, str):
-                out[k] = _clip_str(v, max_len)
             else:
-                out[k] = v
+                out[k] = _trim_item_strings(v, max_len, list_cap=list_cap, protect_short=protect_short)
         return out
     return item
 
@@ -182,16 +178,31 @@ def compact_result(
             return trial, True, False
         cur = trial
 
-    # String clipping pass while preserving array non-emptiness
-    for str_cap in (180, 100, 64, 36):
+    # Recursive string/nested-dict/scalar clipping pass while preserving array non-emptiness
+    for str_cap, l_cap, protect in (
+        (180, 8, True),
+        (100, 6, True),
+        (64, 4, True),
+        (36, 3, True),
+        (20, 2, False),
+        (10, 1, False),
+    ):
         trial = copy.deepcopy(cur)
         for k, v in list(trial.items()):
+            if k == "status":
+                continue
             if isinstance(v, list) and v:
                 floor = max(1, _schema_min_items(schema, k))
                 cap_n = min(len(v), max(floor, 1)) if k != "claims" else min(len(v), max(floor, min(6, len(v))))
-                trial[k] = [_trim_item_strings(x, str_cap) for x in v[:cap_n]]
+                trial[k] = [_trim_item_strings(x, str_cap, list_cap=l_cap, protect_short=protect) for x in v[:cap_n]]
             elif isinstance(v, dict):
-                trial[k] = _trim_item_strings(v, str_cap)
+                # Keep bounded scalar keys in wide dicts if needed when protect is False
+                if not protect and len(v) > 20:
+                    v = dict(list(v.items())[:20])
+                trial[k] = _trim_item_strings(v, str_cap, list_cap=l_cap, protect_short=protect)
+            elif isinstance(v, str) and len(v) > str_cap:
+                if not (protect and k in ("case_id", "compile_status") and len(v) <= 64):
+                    trial[k] = _clip_str(v, str_cap)
         if schema:
             trial = prune_closed(trial, schema, schema)
         if json_utf8_bytes(trial, compact=False) <= max_bytes:

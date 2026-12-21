@@ -352,7 +352,10 @@ def pdf_figures(src, main, raw=None):
 def stage_figures(w, src, main):
     raw = w / "snapshots/raw"
     for k in pdf_figures(src, main, raw=raw):
-        source, dest = safe(raw, k), safe(src, k)
+        try:
+            source, dest = safe(raw, k), safe(src, k)
+        except ValueError:
+            continue
         if source.is_file() and not dest.exists():
             write(dest, source.read_bytes())
 
@@ -419,7 +422,11 @@ def audit(w, plan):
                 add("malformed_bib", k, 1, str(ex))
     figures = set(pdf_figures(src, main)) if main else set()
     for k in sorted(figures | {k for k in tree(src) if k.lower().endswith(".pdf")}):
-        f, original = safe(src, k), safe(w / "snapshots/raw", k)
+        try:
+            f, original = safe(src, k), safe(w / "snapshots/raw", k)
+        except ValueError:
+            add("unsafe_input_path", detail="figure:" + str(k))
+            continue
         if (
             k not in figures
             or not f.is_file()
