@@ -268,7 +268,8 @@ def reconcile(w, payload, static, build, draft=""):
     rows = []
     ev = evidence(w)
     files = {v["relpath"]: v for v in manifest(w)}
-    if hashfile(w / "source_chunks.jsonl") != inv["chunks_sha256"]:
+    chunks_p = w / ("source_chunks.json" if (w / "source_chunks.json").is_file() else "source_chunks.jsonl")
+    if hashfile(chunks_p) != inv["chunks_sha256"]:
         bad.append("source index drift")
     for k, v in files.items():
         if hashfile(raw / k) != v["sha256"]:
@@ -405,7 +406,7 @@ def reconcile(w, payload, static, build, draft=""):
             continue
         bound.add(anchor)
         record(kind, b.get("target_in_tex") or v, loc, anchor, q, v, dump(conv).strip() if conv else "")
-    if not bound:
+    if not bound and not (inv.get("authoring_mode") == "from_source_draft" and arr(payload.get("unresolved_exceptions"))):
         bad.append("missing_provenance")
     for b in arr(load(w / "frozen_edit_plan.json").get("source_fact_bindings")):
         if obj(b).get("source_anchor") not in bound:
@@ -439,7 +440,7 @@ def reconcile(w, payload, static, build, draft=""):
                     damaged[key] = fragment
     refs = {
         row["anchor"]: row["text"]
-        for row in readlines(w / "source_chunks.jsonl")
+        for row in readlines(w / ("source_chunks.json" if (w / "source_chunks.json").is_file() else "source_chunks.jsonl"))
         if row["reference"] and not row["code"]
     }
     bib_anchors = {}

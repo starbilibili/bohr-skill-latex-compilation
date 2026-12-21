@@ -1,6 +1,7 @@
 """Project the verified dossier into the case's own contract before signing."""
 
 from common import *
+from bounded_result import sync_bounded_result
 from source_fact_reconciler import FACT, verify_numbers
 
 DIAG = "issue_id,stage,severity,category,root_cause_group,file,line,symbol_or_macro,detail,fix_status,linked_claim".split(
@@ -13,7 +14,7 @@ STAGES = [
     "static_audit_report.json",
     "build_result.json",
     "reconciled_provenance.json",
-    "source_chunks.jsonl",
+    "source_chunks.json",
     "tex_plan_lock.json",
     "tex_audit_payload.json",
     "rollback_verification.json",
@@ -357,7 +358,7 @@ def main():
         advisory_issues=notes,
     )
     write(w / "candidate.json", candidate)
-    write(o / "result.json", result)
+    sync_bounded_result(o, result, result, contract)
     write(o / "report.md", report)
     write(o / "final_reply_brief.md", brief("partial", b, r, o))
     write(o / "tex_diagnostics_matrix.csv", matrix(st, b, r["changes"]))
@@ -372,7 +373,8 @@ def main():
         for k in b["preview"]:
             write(safe(o, "compiled_preview/" + Path(k).name), safe(w / "tex_build", k).read_bytes())
     trace(w, "tex_contract", candidate_sha256=hashfile(w / "candidate.json"), hashes=candidate["hashes"])
-    write(o / "tool_trace.json", readlines(w / "tool_trace.jsonl"))
+    trace_src = w / ("stage_trace.json" if (w / "stage_trace.json").is_file() else "tool_trace.jsonl")
+    write(o / "tool_trace.json", readlines(trace_src))
     print("partial pending eight gates")
 
 

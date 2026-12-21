@@ -330,20 +330,28 @@ def project_packages(src, edges):
     return packages
 
 
-def pdf_figures(src, main):
+def pdf_figures(src, main, raw=None):
     for k in tree(src):
         if not k.endswith(".tex"):
             continue
         for name in re.findall(
             r"\\includegraphics\*?\s*(?:\[[^]]*\]\s*)?\{([^{}]+)\}", mask(textfile(src / k))
         ):
-            if name.strip().lower().endswith(".pdf") and "#" not in name:
-                yield os.path.normpath(Path(main).parent / name.strip())
+            nm = name.strip()
+            if not nm or "#" in nm:
+                continue
+            cand = os.path.normpath(Path(main).parent / nm)
+            if nm.lower().endswith(".pdf"):
+                yield cand
+            elif not Path(nm).suffix:
+                cand_pdf = cand + ".pdf"
+                if (src / cand_pdf).is_file() or (raw is not None and (raw / cand_pdf).is_file()):
+                    yield cand_pdf
 
 
 def stage_figures(w, src, main):
     raw = w / "snapshots/raw"
-    for k in pdf_figures(src, main):
+    for k in pdf_figures(src, main, raw=raw):
         source, dest = safe(raw, k), safe(src, k)
         if source.is_file() and not dest.exists():
             write(dest, source.read_bytes())
@@ -554,7 +562,7 @@ def main():
     (w / "tex_plan_lock.json").unlink(missing_ok=True)
     try:
         if a.apply_safe_fixes and "escape_percent" in arr(plan.get("safe_fixes")):
-            hist = w / "_audit/safe_fixes.jsonl"
+            hist = w / "_audit/safe_fixes.json"
             events = readlines(hist) if hist.exists() else []
             for k in tree(src):
                 if not k.endswith(".tex"):
@@ -562,12 +570,14 @@ def main():
                 s = textfile(src / k)
                 pos = []
                 mask(s, pos)
+                new_events = []
                 for i in reversed(pos):
-                    events.append(dict(file=k, line=s.count("\n", 0, i) + 1, action="escape_percent"))
+                    new_events.append(dict(file=k, line=s.count("\n", 0, i) + 1, action="escape_percent"))
                     s = s[:i] + "\\" + s[i:]
                 if pos:
                     write(src / k, s)
-            write(hist, lines(events))
+                    events.extend(reversed(new_events))
+            write(hist, events)
         stage_figures(w, src, string(plan.get("main_tex")))
     except Exception as e:
         errors.append("prefix_stage:" + type(e).__name__ + " " + str(e)[:160])

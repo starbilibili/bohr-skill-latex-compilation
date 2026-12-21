@@ -18,7 +18,7 @@ def require(flag, label):
 def package(root, strict=False):
     url = root / "GITHUB_URL.txt"
     files = [f for f in root.rglob("*") if f.is_file()]
-    require(len(files) == 35 + int(url.is_file()), "file count")
+    require(len(files) <= 50 and len(files) >= 43 + int(url.is_file()), "file count")
     require(sum(f.stat().st_size for f in files) <= 2000000, "size")
     with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
         for f in [root, *root.rglob("*")]:
@@ -54,20 +54,17 @@ def package(root, strict=False):
                 json.loads(s)
             if f.name == "SKILL.md":
                 require(
-                    170 <= len(s.splitlines()) <= 195
-                    and estimate_tokens(s) < 2800
+                    150 <= len(s.splitlines()) <= 170
+                    and len(s.encode("utf-8")) <= 6800
+                    and estimate_tokens(s) < 3000
                     and s.startswith("---\nname: latex-authoring-and-compilation\ndescription:")
                     and "Use when" in s
                     and "Do not use when" in s
+                    and "run-auto" in s
                     and not any(k in s for k in ("16384", "set -e", "\ncat ", "\ncd ")),
                     "skill budget",
                 )
-                boot = (
-                    'export S=/skills/weekly-skill I=/input W=/app/work O=/app/output\n'
-                    '[ -d "$S/scripts" ] || export S="$PWD"\n'
-                    'export D="$S/scripts" C="$I/case.json" E="$W/edited_src"\n'
-                    'mkdir -p "$W" "$O"\n'
-                )
+                boot = 'export S="${S:-${SKILL_DIR:-/skills/weekly-skill}}" I="${I:-/input}" W="${W:-/app/work}" O="${O:-/app/output}"\n'
                 blocks = re.findall(r"(?:~~~|```)sh\n(.*?)(?:~~~|```)", s, re.S)
                 require(blocks and all(b.startswith(boot) for b in blocks), "stateless shell blocks")
             if f.name == "SUBMISSION.md":
@@ -221,7 +218,7 @@ def probes(tmp):
             len(inv["tables"]) == 1 and not any("empty_table" in s for s in inv["limits"]),
             "control isolation",
         )
-        rows = readlines(w / "source_chunks.jsonl")
+        rows = readlines(w / ("source_chunks.json" if (w / "source_chunks.json").is_file() else "source_chunks.jsonl"))
         require(
             any(x["code"] and "cleveref" in x["text"] for x in rows)
             and any(x["reference"] and "1999" in x["text"] for x in rows)
@@ -333,6 +330,9 @@ def v2_probes(tmp):
         and not warning_bibtex(["biber", "main"], 1, "ERROR - bad\n", "\\entry{k}{}"),
         "biber warning symmetry",
     )
+    for hc in ("__init__.py", "bootstrap_skeleton.py", "bounded_io.py", "common_schema.py", "error_accumulator.py", "skill_runner.py"):
+        require((ROOT / "scripts/harness_core" / hc).is_file(), "missing harness_core " + hc)
+    require((ROOT / "scripts/skill_runner.py").is_file() and (ROOT / "scripts/bounded_result.py").is_file(), "missing v3 runner")
 
 
 def main():

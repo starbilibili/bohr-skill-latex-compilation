@@ -87,7 +87,17 @@ def graph(src, main):
                 if not name.endswith(ext):
                     name += ext
                 choices = [os.path.normpath(Path(z).parent / name) for z in (main, k)]
-                rel = next((x for x in choices if (src / x).is_file()), choices[0])
+                safe_choices = []
+                for x in choices:
+                    try:
+                        safe(src, x)
+                        safe_choices.append(x)
+                    except ValueError:
+                        pass
+                if not safe_choices:
+                    errors.append("unsafe_input_path:" + k + "->" + name)
+                    continue
+                rel = next((x for x in safe_choices if (src / x).is_file()), safe_choices[0])
                 edges[k].append(rel)
                 visit(rel, path + [k])
 
@@ -96,7 +106,7 @@ def graph(src, main):
 
 
 def probe_tex_toolchain(w, src, stdlib=False):
-    names = "pdflatex xelatex lualatex latexmk bibtex biber chktex kpsewhich fc-list pdftotext pdftoppm".split()
+    names = "pdflatex xelatex lualatex latexmk tectonic bibtex biber chktex kpsewhich fc-list pdftotext pdftoppm".split()
     tools = {}
     packages = {}
     fonts = []
@@ -194,7 +204,7 @@ def inventory(a):
         if d.exists():
             shutil.rmtree(d)
         ensure_dir(d)
-    write(w / "tool_trace.jsonl", "")
+    write(w / "stage_trace.json", [])
 
     def add_table(k, i, label, rs, emit=True):
         if len(rs) < 2:
@@ -346,7 +356,16 @@ def inventory(a):
         write(src / "main.tex", "\\documentclass{article}\n\\begin{document}\n\\end{document}\n")
         if not (src / "refs.bib").exists():
             write(src / "refs.bib", "")
-    mains = sorted(mains) + sorted(subfiles)
+    def _main_rank(k):
+        stem_rank = 0 if Path(k).name in ("main.tex", "paper.tex", "manuscript.tex") else 1
+        try:
+            b = textfile(src / k)
+        except OSError:
+            b = ""
+        has_bib = 0 if re.search(r"\\(?:bibliography|printbibliography)", b) else 1
+        inc_cnt = -len(re.findall(r"\\(?:input|include|subfile)\s*\{", b))
+        return (stem_rank, has_bib, inc_cnt, k)
+    mains = sorted(mains, key=_main_rank) + sorted(subfiles)
     main = next(iter(mains or tex), "main.tex")
     edges, errors = graph(src, main)
     if tex:
@@ -373,8 +392,8 @@ def inventory(a):
         toolchain=probe_tex_toolchain(w, src, a.stdlib_only),
     )
     write(w / "snapshot_manifest.json", dict(files=files))
-    write(w / "source_chunks.jsonl", lines(rows))
-    inv["chunks_sha256"] = hashfile(w / "source_chunks.jsonl")
+    write(w / "source_chunks.json", rows)
+    inv["chunks_sha256"] = hashfile(w / "source_chunks.json")
     write(w / "tex_inventory.json", inv)
     summary = [
         mode,
@@ -460,7 +479,7 @@ def bootstrap(a):
 def emit_skeleton(a):
     w, src = paths(a)
     inv = load(w / "tex_inventory.json")
-    rows = readlines(w / "source_chunks.jsonl")
+    rows = readlines(w / ("source_chunks.json" if (w / "source_chunks.json").is_file() else "source_chunks.jsonl"))
     non_meta = [
         r
         for r in rows
@@ -474,17 +493,25 @@ def emit_skeleton(a):
     body = textfile(src / main) if (src / main).is_file() else ""
     cls = re.search(r"\\documentclass\s*(?:\[[^]]*\])?\s*\{([^}]+)\}", body)
     cls = cls[1].strip() if cls else "article"
-    engine = "xelatex" if re.search(r"fontspec|ctex|xeCJK", body) else "pdflatex"
+    engine = (
+        "lualatex"
+        if re.search(r"\\directlua|\\usepackage(?:\[[^]]*\])?\{[^}]*(?:luacode|luatex)", body)
+        else "xelatex"
+        if re.search(r"fontspec|ctex|xeCJK", body)
+        else "pdflatex"
+    )
     bib_files = sorted(
         v["relpath"] for v in inv["files"] if v["relpath"].endswith(".bib")
     )
-    backend = (
-        "biber"
-        if re.search(r"\\usepackage.*biblatex|\\addbibresource", body)
-        else "bibtex"
-        if bib_files or "\\bibliography" in body
-        else "none"
-    )
+    biblatex_opt = re.search(r"\\usepackage\s*\[([^]]*)\]\s*\{[^}]*biblatex[^}]*\}", body)
+    if biblatex_opt and re.search(r"backend\s*=\s*bibtex", biblatex_opt.group(1), re.I):
+        backend = "bibtex"
+    elif re.search(r"\\usepackage.*biblatex|\\addbibresource", body):
+        backend = "biber"
+    elif bib_files or "\\bibliography" in body:
+        backend = "bibtex"
+    else:
+        backend = "none" 
     subfiles = sorted(k for k in inv["dependencies"] if k.endswith(".tex") and k != main)
     packages = sorted(
         {

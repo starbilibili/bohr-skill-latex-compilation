@@ -35,6 +35,8 @@ def warning_bibtex(cmd, rc, blg, bbl):
     if name == "biber":
         if re.search(r"(?m)^(?:ERROR|FATAL) - ", blg) or not re.search(r"(?m)^WARN - ", blg):
             return False
+        if any(v["severity"] == "blocking" for v in parse_tex_log_and_blg("", blg)):
+            return False
         return bool(bbl.strip())
     return False
 
@@ -106,12 +108,12 @@ def parse_tex_log_and_blg(log, blg="", main="main.tex"):
             seen.add(key)
             uid = "D%03d" % (len(issues) + 1)
             if cat in POL["cascade"]:
-                roots[file] = uid
-            parent = (
-                roots.get(file)
-                if cat in ("undefined_control_sequence", "syntax_or_brace_error")
-                else None
-            )
+                roots[file] = (uid, cat, line)
+            parent = None
+            if file in roots and cat in ("undefined_control_sequence", "syntax_or_brace_error"):
+                r_uid, r_cat, r_line = roots[file]
+                if r_cat == "missing_package_or_cls" or (line and r_line and abs(line - r_line) <= 25):
+                    parent = r_uid
             warn = not fatal and (
                 cat in ("overfull_box", "bib_warning")
                 or s.startswith("Warning--empty")
@@ -406,6 +408,7 @@ out=$(mktemp -d)
 cp -R manuscript_src/. "$out/"
 echo "$out"
 export openout_any=p openin_any=p shell_escape=f SOURCE_DATE_EPOCH=1704067200 FORCE_SOURCE_DATE=1
+[ -n "${TEX_BIN_DIR:-}" ] && export PATH="$TEX_BIN_DIR:$PATH"
 cd "$out"
 """
         + "cd "

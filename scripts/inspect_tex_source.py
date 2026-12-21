@@ -20,7 +20,7 @@ def main():
             yield from dump(load(w / "tex_inventory.json")["toolchain"]).splitlines()
             return
         if a.sources:
-            for row in readlines(w / "source_chunks.jsonl"):
+            for row in readlines(w / ("source_chunks.json" if (w / "source_chunks.json").is_file() else "source_chunks.jsonl")):
                 yield row["anchor"] + " " + row["text"]
             return
         root = w / "tex_build" if a.log else src

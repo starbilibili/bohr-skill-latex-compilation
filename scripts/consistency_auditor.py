@@ -1,6 +1,7 @@
 """Verify independent evidence, then publish the allowed state or a rich partial."""
 
 from contract_compiler import *
+from bounded_result import MAX_RESULT_BYTES, compact_result, sync_bounded_result
 from tex_structure_and_bib_auditor import audit
 from tex_project_inventory import walk
 from tex_compiler_runner import warning_bibtex
@@ -86,7 +87,8 @@ def examine(a, w, src, o):
         )
     ]
     notes.extend(b.get("advisory_issues", []))
-    logged = readlines(w / "tool_trace.jsonl")
+    trace_src = w / ("stage_trace.json" if (w / "stage_trace.json").is_file() else "tool_trace.jsonl")
+    logged = readlines(trace_src)
 
     def last(tool):
         return next(v for v in reversed(logged) if v["tool"] == tool)
@@ -165,12 +167,22 @@ def examine(a, w, src, o):
             "unresolved build",
         )
 
+    expected_bounded_partial, _, _ = compact_result(result, contract)
+    expected_bounded_final, _, _ = compact_result(final, contract)
+
     @guard(3)
     def contract_check():
         actual = load(o / "result.json")
+        non_empty_wiped = any(
+            isinstance(v, list) and v and isinstance(actual.get(k), list) and not actual.get(k)
+            for k, v in result.items()
+        )
         check(
             3,
-            actual in (result, final) and project(contract, c["base"], c["extra"]) == result,
+            actual in (result, final, expected_bounded_partial, expected_bounded_final)
+            and project(contract, c["base"], c["extra"]) == result
+            and (o / "result.json").stat().st_size <= MAX_RESULT_BYTES
+            and not non_empty_wiped,
             "projection",
         )
         for err in validate_against_contract(final, contract, notes):
@@ -258,7 +270,7 @@ def examine(a, w, src, o):
             )
         else:
             check(4, not done and bool(b["missing_or_conflicting_materials"]), "missing dependency")
-        check(4, load(o / "result.json") in (result, final), "result tampering")
+        check(4, load(o / "result.json") in (result, final, expected_bounded_partial, expected_bounded_final), "result tampering")
 
     @guard(5)
     def assets():
@@ -347,11 +359,12 @@ def examine(a, w, src, o):
         w / "gate_report.json",
         dict(gates=gates, blocking_issues=errors, advisory_issues=notes, status=status),
     )
-    write(o / "result.json", published)
+    sync_bounded_result(o, published, published, contract)
     write(o / "final_reply_brief.md", brief(status, b, r, o))
     trace(w, "consistency_auditor", status=status, blocking_issues=errors)
     if not gates["7"]:
-        write(o / "tool_trace.json", readlines(w / "tool_trace.jsonl"))
+        trace_src2 = w / ("stage_trace.json" if (w / "stage_trace.json").is_file() else "tool_trace.jsonl")
+        write(o / "tool_trace.json", readlines(trace_src2))
     print(status, str(errors)[:440])
     return 2 if errors else 0
 

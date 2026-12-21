@@ -75,16 +75,18 @@ def write(path, value):
         if isinstance(value, bytes)
         else (value if isinstance(value, str) else dump(value)).encode("utf8")
     )
-    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as f:
-        f.write(data)
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False)
+    tmp_path = Path(tmp.name)
     try:
-        os.chmod(f.name, 0o644)
-    except OSError:
-        pass
-    try:
-        os.replace(f.name, path)
+        with tmp:
+            tmp.write(data)
+        try:
+            os.chmod(tmp_path, 0o644)
+        except OSError:
+            pass
+        os.replace(tmp_path, path)
     finally:
-        Path(f.name).unlink(missing_ok=True)
+        tmp_path.unlink(missing_ok=True)
 
 
 def normalize(s, join=False):
@@ -132,7 +134,13 @@ def lines(rows):
 
 
 def readlines(path):
-    return [json.loads(x) for x in Path(path).read_text("utf8").split("\n") if x.strip()]
+    text = Path(path).read_text("utf-8-sig").strip()
+    if not text:
+        return []
+    if text.startswith("["):
+        data = json.loads(text)
+        return data if isinstance(data, list) else [data]
+    return [json.loads(x) for x in text.splitlines() if x.strip()]
 
 
 def csv_text(rows, keys):
@@ -722,12 +730,48 @@ def textfile(p):
     return decode_text(p.read_bytes())[0]
 
 
+def _redact_cmd(w, argv):
+    roots = [(ROOT.resolve(), "$S"), (Path(w).resolve(), "$W")]
+    inv_p = Path(w) / "tex_inventory.json"
+    if inv_p.is_file():
+        try:
+            inv = load(inv_p)
+            if inv.get("input"):
+                roots.append((Path(inv["input"]).resolve(), "$I"))
+        except Exception:
+            pass
+    roots.sort(key=lambda pair: len(str(pair[0])), reverse=True)
+    out = []
+    for arg in argv:
+        try:
+            rp = Path(arg).resolve()
+            replaced = False
+            for base, tag in roots:
+                if rp.is_relative_to(base):
+                    tail = rp.relative_to(base).as_posix()
+                    arg = tag if tail == "." else tag + "/" + tail
+                    replaced = True
+                    break
+            if not replaced and Path(arg).is_absolute():
+                arg = rp.name
+        except (OSError, ValueError):
+            pass
+        out.append(arg)
+    return shlex.join(["python3", "-B", *out])
+
+
 def trace(w, tool, **kw):
-    path = w / "tool_trace.jsonl"
-    event = dict(
-        tool=tool, replay_cmd=shlex.join([sys.executable, "-B", *sys.argv]), time=time.time(), **kw
+    path = Path(w) / "stage_trace.json"
+    events = readlines(path) if path.is_file() else []
+    events.append(
+        dict(
+            tool=tool,
+            replay_cmd=_redact_cmd(w, sys.argv),
+            time=time.time(),
+            **kw,
+        )
     )
-    write(path, (path.read_bytes() if path.exists() else b"") + lines([event]).encode())
+    write(path, events)
 
 
 class TraceLogger:
@@ -888,7 +932,7 @@ def chunks(name, text, page=1):
 
 
 def evidence(w):
-    rows = readlines(w / "source_chunks.jsonl")
+    rows = readlines(w / ("source_chunks.json" if (w / "source_chunks.json").is_file() else "source_chunks.jsonl"))
     return {v["anchor"]: v["text"] for v in rows if not v["reference"]}
 
 
